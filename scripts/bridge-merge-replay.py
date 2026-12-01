@@ -74,9 +74,10 @@ def invokes_merge(command: str) -> bool:
     """True when a command segment runs ``gh pr merge`` (after any ``VAR=value``).
 
     The command is tokenized like a shell, so a mention inside quotes, an
-    ``echo`` argument or a comment is not a merge.
+    ``echo`` argument or a comment is not a merge. Tokens keep their quotes
+    while separators are found, so a quoted ``';'`` stays an argument.
     """
-    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n")
+    lex = shlex.shlex(command, posix=False, punctuation_chars=";&|()\n")
     lex.whitespace = " \t\r"  # a newline separates commands, as `;` does
     lex.whitespace_split = True
     try:
@@ -88,12 +89,18 @@ def invokes_merge(command: str) -> bool:
         if token and set(token) <= _SEPARATORS:
             while segment and _ASSIGNMENT.match(segment[0]):
                 segment.pop(0)
-            if segment[:3] == ["gh", "pr", "merge"]:
+            if [_unquote(word) for word in segment[:3]] == ["gh", "pr", "merge"]:
                 return True
             segment = []
         else:
             segment.append(token)
     return False
+
+
+def _unquote(word: str) -> str:
+    if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"":
+        return word[1:-1]
+    return word
 
 
 def _call_command(call: dict) -> str | None:
