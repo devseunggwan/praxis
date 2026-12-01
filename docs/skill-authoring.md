@@ -208,6 +208,43 @@ Precedents: `retrospect` (#687) — an ~18KB spine over six reference files
 external-CLI surface into a reference file does not exempt the skill from the
 verification-metadata requirement.
 
+#### Splitting a large SKILL.md
+
+1. **Land other pending edits to the same file first**, each in its own
+   commit, then split. A split mixed with a rewrite in one diff hides which
+   lines moved and which changed.
+2. **Measure each section** (characters per heading, ignoring `#` inside
+   code fences). Move failure tables, host-specific rows and long step
+   bodies. Keep the decision flow, rules that always apply, each step's
+   summary, and its `Done when:` line (Rule 30f reads it in the spine).
+3. **Move sentences, do not rewrite them.** Moved relative links go one
+   level deeper (`](../` becomes `](../../`, `](references/x)` becomes
+   `](x)`). Rewrite an in-page anchor `](#a)` by where its heading ends up:
+   it stays `](#a)` when the heading moves into the same reference file, and
+   becomes `](../SKILL.md#a)` when the heading stays in the spine. A link
+   whose heading moved to another reference file becomes `](other.md#a)`;
+   the survival check below reports that line, so name it in the commit
+   body. The only new text in the spine is step summaries, a reference map
+   and the description.
+4. **Prove nothing was dropped** before committing:
+   [`scripts/skill-split-survival.py`](../scripts/skill-split-survival.py)
+   `skills/<name> [<pre-split ref>]`, run from the repository root, checks
+   that every non-blank line of the old SKILL.md appears in the new spine
+   or a reference file, allowing the link rewrites above. Report its count
+   in the commit body.
+5. **Run the checks**: `scripts/check-plugin-manifests.py`; if the skill sits
+   in `SPLIT_BASELINE` in `scripts/skill_authoring.py`, remove it in the same
+   commit. Run markdownlint on the moved files and show that any remaining
+   finding exists in the same file on `main`.
+6. **One commit per skill** (`refactor(skills): split <name> body`), with
+   sizes before and after and the list of moved files.
+
+Pitfalls: a wrapped line that starts with `>` is a blockquote, which breaks
+a code span placed there (MD038); re-wrap so another word starts the line.
+Use a double-backtick span to hold a backtick, and leave no space at a
+span's edge. Review bots read every moved line as new, so plan the review
+budget for that.
+
 ### Step 5: Understand Host Differences
 
 The same SKILL.md ships to every platform under `manifests/platforms/` that
@@ -294,6 +331,47 @@ Follow the standard praxis PR workflow:
 - Title: `feat(skill): <what the skill does>` (≤ 50 chars)
 - Body in Korean (praxis repo convention; verify the target repo's CONTRIBUTING.md for cross-repo work); `Closes #<issue-number>`
 - Include the `verified:` line in the commit body if Step 7 applies
+
+## Weighing an outside rubric
+
+An outside checklist or rubric is a list to find gaps against, not a set of
+rules to adopt. Start from praxis's own written conventions and turn the
+ones worth checking into rules; answer "does X follow the rubric?" in the
+same order.
+
+1. **List praxis's own conventions first**: for skills,
+   this guide, `skills/SKILL.md.tmpl`, `RUNTIME_CONSTRAINTS.md` and
+   `CONTRIBUTING.md`; for hooks, `DESIGN.md` and
+   [hook-development.md](hook-development.md).
+2. **Split them by enforcement**: already checked by CI (the rule list in the
+   `scripts/check-plugin-manifests.py` docstring, the other
+   `scripts/check-*.py`, the steps of `scripts/run-tests.sh`) or written
+   only.
+3. **Split the written-only ones into deterministic and judgement.** Run each
+   deterministic one (regex, count, parse) over every current target and
+   count violations per convention. Open each regex hit and drop false
+   positives such as a literal inside a code example or a "never do X"
+   sentence.
+4. **Where there are violations, read the issue that set the convention**:
+   when retrofitting existing targets was out of scope, keep the existing
+   violations as a baseline that may only shrink (the shape of
+   `EXPECTED_SKILLS` in Rule 12) and check new targets only. A convention the
+   docs call a target range warns rather than fails.
+5. **Score deterministic rules only.** Leave model judgement out, as the
+   grading in `scripts/rule-ab-eval.py` does.
+6. **Put a new `check-plugin-manifests.py` rule in its own stdlib-only
+   module** (`scripts/<topic>.py`, pure functions) called once from
+   `main()`. Test it on two layers: (a) a fixture with one violation per rule
+   fails with that rule's ID alone; (b) wiring: load the checker with
+   `importlib`, monkeypatch its skill list to the real list plus a violating
+   fixture, and assert `main() == 1` and the diagnostic. Without (b) the tests
+   stay green when `main()` never calls the rule; confirm (b) fails on a
+   mutant that drops the rule's result.
+7. **Frontmatter read with a line-anchored regex** misses a YAML block list
+   that starts in column 0 (`allowed-tools:` followed by `- Bash`): use a
+   lookahead such as `(?=^(?!-\s)\S|\Z)` and add that shape as a fixture
+   from the start. Measure a folded (`>`) value after folding whitespace,
+   with one fixture on each side of the limit.
 
 ## Failure Modes
 

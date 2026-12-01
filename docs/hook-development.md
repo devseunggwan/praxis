@@ -100,6 +100,221 @@ A span replayed to `zsh -c ': <span>'` must never contain an executable
 with a side-effect test: run the hook on a span whose substitution would
 create a file, then assert the file does not exist.
 
+### Gate design recipes
+
+Each list below is what review rounds found one shape at a time in a first
+implementation. Put every shape in the first commit's fixtures, so review
+does not spend a round per shape.
+
+#### Narrowing a Bash gate to an allowed shape
+
+For a change that lowers an ask to advise (or pass) only for a safe argv
+shape. This opens a release path, so a false release is the serious defect.
+
+- **Reject on raw characters first.** If the raw command holds `<`, `>`, a
+  backtick, a backslash, `$(` or a quoted `#`, keep the whole command on the
+  old path. The shell passes words after a redirection to the command
+  (`> /dev/null --force`); the tokenizer splits `&>` at `&`; commands inside a
+  substitution, process substitution or heredoc are never a command start;
+  a backslash continues a line or escapes `#`. Count these characters in the
+  target rows first, and pin a quoted plain argument
+  (`--title "feat(x): y"`) as still allowed.
+- **Relax whole commands, not segments.** Allow only a command that is
+  exactly `<step>` or `cd <dir> && <step>`. A second step, `;`, `|`, `||`,
+  `|&`, `&|`, a trailing `&`, `{ ...; }`, `cd` with options or two `cd`s keep
+  the ask. A per-segment rule also releases commands the detector never sees
+  (`timeout 600 gh pr merge`, `xargs gh pr merge`, `(git push origin main)`,
+  `bash -c`), which the dropped ask had covered by accident.
+- **Match the command word literally** (`git`, `gh`). Do not run it through
+  `strip_prefix`: that drops `VAR=` assignments, `env -S` and absolute paths,
+  which change what runs. Allowlist the argv (known options, positional
+  count, remote); anything else asks. Only after the character check passes,
+  read a `#` token as the start of a comment, so ack markers still work.
+- **Check characters before a configurable regex.** A user pattern such as
+  `^.+$` admits `+main` or `x:main` when the default pattern only rejected
+  them by accident. Validate the branch name against a fixed character set
+  (no `HEAD`, `refs/`, `..`, trailing `.`, `/` or `.lock`) through
+  `hooks/_lib/_branch_names.py`, then apply the pattern; pin loose patterns
+  as fixtures.
+- **Host-specific relaxation** reads `_hook_runtime.member_host()`. Test it
+  in-process under `set_member_host(...)` with every other host and `None`
+  parametrized as still-asks, and check `member_host() is None` right after
+  the first call (a second call would reset it and hide a missing cleanup).
+- **Replay every Bash command on both sides, one process per side**: both
+  `hooks/_lib` copies use the same module names, so one process mixes them.
+  Save the deduplicated command list on the first run; transcript caches are
+  pruned between review rounds, and later heads must be measured on the same
+  input. Pass when no row moves from advise/pass to ask and every changed row
+  is an allowed shape.
+
+#### Judging per segment instead of the whole command
+
+For narrowing "a marker anywhere and not read-only, so ask" to "a marker
+bound to the segment it acts on", to cut false positives.
+
+- **Tokens have lost their quotes.** A marker the raw-text regex found as
+  `"prod"` arrives as `prod`, `--stage=prod` or `ENV=prod`. Re-check per
+  token: the bare value, the value after the last `=`, case-insensitive.
+- **Order carries meaning.** A marker before a remote segment
+  (`cd prod-x &&`, `K=prod-x;`) or in its pipeline asks; one only after every
+  remote segment is quiet. Fall back to whole-text judgement where order
+  cannot be trusted: substitutions, heredocs, loops, functions, `trap`,
+  `coproc`, a trailing `&`, or a marker that no segment holds. Search these
+  keywords in every token, not only the first (`builtin trap`, a function
+  inside `{ }` or an `if` body), and print real `safe_tokenize` output for
+  each candidate shape before writing its fixture.
+- **Write "local" as a closed allowed shape, not a deny list.** Git decides
+  what it runs outside the subcommand: global options (`-c`,
+  `--config-env`, `--exec-path`, `--git-dir`), the environment (`GIT_*`,
+  `HOME`, `XDG_CONFIG_HOME`, pager, editor) and an earlier `git config`.
+  A deny list loses one more path per review round. A git segment is local
+  only when nothing but `-C <dir>` precedes the subcommand, no
+  `--upload-pack` (or an unambiguous prefix of it) follows, the command
+  assigns no variable anywhere (`VAR=`, `VAR+=`, after `env`, `export` or
+  `declare`), and every other non-read-only git segment is local too.
+- **Leave out of "local" whatever overwrites files or spawns programs**:
+  `cp`, `tee`, `ln`, `git clean`, `rebase --exec`, `apply --unsafe-paths`.
+  An exception for redirecting to a file must exclude `/dev/tcp/` and
+  `/dev/udp/`, which bash opens as sockets.
+- **Read every ask-to-quiet row by hand.** Before widening a marker to win
+  one back, count quiet-to-ask on the same corpus; when that is large, record
+  the row as an accepted loss with its count in the spec and PR body.
+- **After each review fix, rerun the replay** and check the changed rows are
+  a subset of the rows you already read. Give each fix one mutant that
+  disables it and one that over-matches; assert each mutation's old string
+  occurs exactly once (`src.count(old) == 1`), and let the script rerun a
+  named subset.
+- **When the same class of bypass returns in a second round**, measure two
+  variants before asking for another round: a closed allow rule, and dropping
+  the class from "local" outright. Report each one's issue replay, corpus
+  changes and attack-shape results side by side as the choice.
+
+#### Dropping read-only and prose shapes
+
+For removing markers from tokens that name no target (prose flag values,
+read-only query payloads, `--help`, read verbs).
+
+- **`--help` is harmless only on a CLI.** On an interpreter or runner
+  (`bash x.sh --help`, `python3 x.py --help`, `env`, `npx`, `make`) it is
+  passed to code. Put the marker in an earlier segment in that fixture; a
+  marker in a file name is not one on `main` either, so it proves no RED.
+- **A read statement can still act through a function**:
+  `SELECT pg_terminate_backend(...)`, `setval`, `SYSTEM$CANCEL_QUERY`.
+  Refuse server-acting function families (`pg_*`, `set_config`,
+  `nextval`/`setval`, `lo_*`, `dblink*`, `SYSTEM$*`, `dbms_*`, `xp_*`,
+  `sp_*`, `sleep`) and pin `count(*)` as quiet.
+- **A quieted producer piped to a remote consumer still asks**
+  (`<prod query> | kubectl apply -f -`); `| tee out.txt` stays quiet.
+- **A value holding `$(...)` or a backtick is not prose.** Exclude it from
+  prose stripping itself; a guard that only skips the read-only shortcut runs
+  too late.
+- **`|&` is a pipe.** Every segment helper and the whole-command read-only
+  early return must split on it. Write that fixture with a read-only
+  producer; a wrapper producer is not read-only anyway and hides the path.
+- **Check the reviewer's premise first**: run the exact command on `main`
+  and the previous head. If both already ask, add a guard test and change
+  nothing else.
+- **RED against the previous head's impl**, not `main`: `main` has no
+  stripping, so every still-asks case passes there.
+
+#### Env-enabled extension points
+
+For a gate that calls an executable the host names in the hook environment
+and hands it part of the decision.
+
+- **Unset means byte-identical to `main`.** Check the variable first in the
+  new branch; without it, a sibling gate does not even load the shared
+  module. An allow/deny replay cannot show this;
+  [`scripts/merge-gate-byte-identity.py`](../scripts/merge-gate-byte-identity.py)
+  compares reason strings and the sibling check's stdout byte for byte, and
+  its `--control` run is the positive control.
+- **Bound the call by the group budget**:
+  `timeout = min(cap, remaining_budget(cap + margin) - margin)`, and refuse
+  rather than call below `MIN_SUBPROC_BUDGET_SEC`. The dispatcher runs a
+  Bash group under one deadline.
+- **Two gates, one decision, one call.** Keep a public decision function in
+  the owning impl, and record its result (refusals included) under the state
+  lock, keyed by `(session_id, tool_use_id, target)` with a short TTL. A
+  missing id refuses. Test "one call" in both gate orders.
+- **Spend a one-shot token under the lock**, and re-open it only when the
+  spending call's `tool_result` is `is_error` (Hermes re-issues a command
+  under a new call id after another gate blocks it). Refuse when the lock is
+  not held. Bound its timestamp both ways (`math.isfinite`, and
+  `-skew <= age <= retention`): a future or NaN time outlives the record of
+  its spending.
+- **Target only what the command names, as `gh` resolves it.** Collect every
+  repo form (`--repo`, `--repo=`, `-R`, `-Rx`, a PR URL) and call only when
+  they all agree: `gh` prefers the URL over `--repo` and takes the last
+  `-R`. Read a URL's host and first two path parts, and refuse a host the
+  contract does not carry (`-R host/o/r`, an exported `GH_HOST`).
+- **Every failure refuses.** Catch all exceptions in the decision function:
+  the gate is `@fail_open`, so a leaked exception is a release.
+- **Surfaces in the same commit**: the README count of hooks with a variable
+  (`check-plugin-manifests.py` fails otherwise), both specs,
+  [`bypass-vars.md`](bypass-vars.md) (say it is not an opt-out), the adapter
+  paragraph in `ARCHITECTURE.md`, and the bridge probe in
+  [`hermes-adapter-dev.md`](hermes-adapter-dev.md).
+- **RED** in a detached `main` worktree with only the new `_lib` module,
+  tests and fixture generator copied in, so both gates are `main`'s.
+
+#### Merge prerequisites in merge-gate
+
+For "the harness makes sure X ran before a merge".
+
+- **Add an opt-in check module to `merge-gate`**, off unless its variable is
+  set: that covers every `gh pr merge` on every host the gate runs on.
+- **Evidence is a record file, not prose.** A recorder writes it in two
+  steps: `prepare` stores the PR head and a diff hash, `commit` checks both
+  are unchanged and the result validates, then writes a record keyed by host,
+  owner, repo, PR and head. Grading a written line lets a line stand in for
+  the run. A push moves the head and asks again. Share the path rule through
+  one `hooks/_lib` module.
+- **Gate on "ran at this head"**, not on the findings, unless the user chose
+  otherwise: a read-only reviewer's candidates are often false positives.
+- **Wiring**: run it before the approval check (so a host approval is not
+  spent first), check the variable on the first line of `main()` and pin
+  "no `gh` call when unset", and deny when the target cannot be resolved
+  while it is on.
+- **Tests with a fake `gh`** first on `PATH`: no record, record at the current
+  head, record at an older head only, variable unset, unresolved target,
+  `--help`, a chained merge, and a recorder that refuses a moved head or a
+  changed diff.
+
+#### Merging several hooks into one
+
+For folding hooks into one entry point plus check modules without changing
+any verdict.
+
+- **Keep each check module's runtime identifiers byte-identical**:
+  `rule_name`, `_HOOK_NAME`, `_PREFIX`, fire ledger names, spec paths in
+  messages. Exclude the modules from any bulk rename and confirm with
+  `git diff -U0`; a renamed identifier splits fire counts and reasons
+  silently.
+- **Call each check unwrapped** (`getattr(main, "__wrapped__", main)`), or a
+  fire is recorded once per check, and fold verdicts the way the dispatcher
+  does (first deny, else first ask, all stderr kept).
+- **Separate host timeouts become one.** When standalone, the entry point
+  sets a shared deadline below the manifest timeout; each check uses
+  `min(limit, remaining_budget(limit))` with the floor
+  `min(limit, MIN_SUBPROC_BUDGET_SEC)`, or a check whose own limit is below
+  the shared floor never runs. Tie the manifest timeout to the entry
+  constant in a test.
+- **Prove the budget in-process**: shrink the timeout constant, put slow
+  `gh`/`git` stubs on `PATH` that take the worst path, and revert only the
+  check modules for RED.
+- **`_hermes.HUMAN_APPROVAL_HOOKS` is per hook name.** Once the merged hook is
+  listed, every ask it emits is a human prompt; pin that only one check
+  emits an ask.
+- **Tests and scripts that glob `*/impl.py` miss check modules.** Grep the
+  old hook names across the repo, and keep a legacy-path fallback in replay
+  scripts so older checkouts still replay.
+- **Prune split suites**: drop copied cases for triggers the check has no
+  code for, and move "never denies" cases to the suite of the hook that
+  still owns the trigger.
+- **Measure speed and memory against `main` with the same harness** and a
+  `gh` stub that exits 1 at once, and report `main`'s numbers beside the
+  branch's; growth that `main` shows too is not the PR's.
+
 ## 5. Tests and the real-shell check
 
 - Write each new case as a single-quoted bash string, so the hook receives
@@ -155,6 +370,14 @@ For the merge gate this replay is
 [`scripts/replay-merge-gate-corpus.py`](../scripts/replay-merge-gate-corpus.py)
 `<worktree>`, which also prints the last question and answer before each
 changed row.
+[`scripts/verify-gate-change.sh`](../scripts/verify-gate-change.sh)
+`<worktree> <out-dir> [<session.jsonl> <main-checkout>]` collects the
+`run-tests.sh` log, this replay and an optional session replay on main and
+branch in one run at the committed head, each log headed by the SHA it
+measured. For a path that only an environment variable turns on, also show
+"unset changes nothing" with
+[`scripts/merge-gate-byte-identity.py`](../scripts/merge-gate-byte-identity.py)
+(Gate design recipes, *Env-enabled extension points*).
 
 - **Read every `deny_to_allow` row by hand**: was a real briefing shown and
   approved? Widening the text a gate reads (every question, not only the
@@ -289,6 +512,87 @@ and look-alikes that are not ("merged both", "brief 41 and 47 separately",
 "merge from 1316 on"). Keep the non-English phrasings the corpus actually
 contains.
 
+### Pairing an approval reply with the turn before it
+
+For reading a numbered or lettered answer against the question list of the
+turn it answers.
+
+- **Replay the reporting session first** with
+  [`scripts/replay-session-merges.py`](../scripts/replay-session-merges.py)
+  and print the answer text and the internal steps on the blocked row: real
+  questions are shaped differently from the issue's example.
+- **Deny fixtures for the first implementation**:
+  - later text in the same reply wins: another item that names the PR without
+    approving, unindented text after the list, or text before the first item
+    (a quoted question list included) voids the list answer;
+  - pair only a plain merge question; one with hold, defer, before, after,
+    rebase, rerun, delete or "or" is not a merge ask, and within one item the
+    last question wins (`Approve merge? Or wait?`);
+  - a question that names no PR belongs to the target PR only when the turn
+    names no other PR;
+  - count only top-level markers as items (a sub-list belongs to its parent),
+    and start a new list where the numbering goes down;
+  - strip PR references per item, not from the whole reply, where a list
+    number equal to the PR number would vanish;
+  - an item that names another PR, even as a bare number, is not an approval;
+  - text after the question is part of it (`Approve merge of #N? Only after
+    the release.`), option bullets under it are not;
+  - a dot inside a URL does not end a sentence; mask URLs before extracting
+    the ask;
+  - a later numbered hold on a re-asked question retracts the earlier
+    approval;
+  - a negation in a reply item outranks a trailing `ok`;
+  - a letter answer reads only the lead of its option line (`A: merge`),
+    matched whole against a closed phrase set; two option lines with the same
+    letter refuse.
+- **Cost.** Sentence regexes can be quadratic on long lines without a
+  sentence end: cap the line length before calling one per item, and time
+  each on a 50k-character input (the hook timeout is seconds).
+- **Grep the impl for a new constant name** before adding it: a later
+  definition with the same name silently replaces it.
+- **One helper for every caller** (window extension, exclusions, the
+  follow-up merge check, the hold check), so all of them pass the same turn
+  and target.
+
+### Release paths that replace a human approval window
+
+For skipping a human consent prompt when the chat already approved the
+merge. A false release is a merge nobody approved; a missed one is one more
+prompt.
+
+- **Write a separate, stricter reader**; do not reuse the deny side's. The
+  whole message, PR references removed, must be approval tokens, and it must
+  either name the PR with a merge word or answer a last question that is a
+  plain merge question for that PR. Return the index of the approving entry,
+  not a bool.
+- **"Plain merge question" is a closed word set**: no other PR number, and
+  every remaining word on a short allow list. Normalise the question first
+  (a literal `\n` back to a newline, list markers and bold lead-ins removed,
+  PR URLs read as `#N`, `name#N` as a PR reference), and apply the same
+  normalisation in every reader of that sentence.
+- **After the question, accept a closed tail only**: option lines, one reply
+  instruction from a closed vocabulary, and host status lines matched by an
+  environment regex (`PRAXIS_MERGE_ASK_TRAILER_REGEX`, none when unset).
+  Tests unset that variable at the top and set it per case.
+- **A picked option label or AskUserQuestion answer must be an approval
+  whole**: `A: Approve, only after CI passes` is not one.
+- **The approval must be the last human message** before the merge: a short
+  `hold` to a re-asked question names neither the PR nor a merge.
+- **A question that names no PR** targets one only when the answered turn
+  names exactly that PR.
+- **URL masking must not eat the question mark** after `.../pull/N`.
+- **Bind the repo from what the user read before answering**: the PR must be
+  named with exactly one repo between the last merge and the approval, and
+  the merge command's repo must equal it. Text after the approval does not
+  count.
+- **Changing a reader the deny side shares** needs a replay with
+  `scripts/replay-merge-gate-corpus.py . --base-ref <before>` showing no
+  deny-side change.
+- **Count releases and attribute each one** to the message that released it.
+  On each guard change, count the lost rows by the guard that rejected them;
+  that shows an over-tight guard at once. When a review fix collapses the
+  release count, measure and ask before pushing it.
+
 ### Fixtures and RED proof
 
 - Generate fixtures with
@@ -315,6 +619,54 @@ contains.
   stash of committed impl changes saves nothing. Each new release case must
   fail on `main`, and each new
   deny case must fail on the previous commit's impl.
+
+**Mutation and positive-control safety.** A run that removes the code under
+test executes whatever that code used to stop.
+
+- Before a mutation or positive-control run, read what each test spawns
+  once the code is gone: a test that starts a real child falls through to
+  the default command, which can be a live process on real state. Point the
+  fallbacks (binary lookup, project dir) at paths with nothing to run.
+- Run every mutation script with a throwaway home and a time limit:
+  `env HOME="$(mktemp -d)" timeout 300 bash mutants.sh <tree>`.
+- Never write a mutant that turns an argv list into a shell string
+  (`shell=True`, `create_subprocess_shell(" ".join(argv))`): it runs the
+  test arguments as real commands. Assert the spawn shape with a stubbed
+  spawner instead.
+- A shell-injection payload is an inert marker
+  (`$(touch "$TMPDIR/injected")`, then assert the file is absent), never a
+  destructive command: a fake command that forwards its argv through
+  `/bin/sh -c` executes it.
+- Restore a mutated file from a copy, or commit first; `git checkout <file>`
+  restores the index and wipes uncommitted work in that file. The time limit
+  above can stop the script mid-test, so restore from a trap, not from the
+  script's last line:
+
+  ```bash
+  cp f f.orig
+  trap 'mv f.orig f' EXIT
+  trap 'exit 143' INT TERM   # turn timeout's TERM into a normal exit
+  # mutate f, run the test
+  ```
+
+  A `SIGKILL` (`timeout -k`) skips the trap, so prefer a disposable
+  worktree (`git worktree add --detach <dir> HEAD`) for long lists. After
+  every run, finished or interrupted, check `git status --short` (and that
+  no `*.orig` is left) and paste its output as the evidence.
+- Run mutants alone: anything else that reads the worktree meanwhile (a
+  background review, a build, a replay) sees mutated code. Keep untracked
+  probe files in a separate detached worktree of the head.
+- Make the mutation helper print `NOT APPLIED` when the exact old string is
+  absent, and read it before trusting a SURVIVED. It is a finding about the
+  source: an editor can write a real TAB byte where `\t` was meant inside a
+  regex; check the line with `od -c`.
+- When a review or a replay finds a defect after the mutation list ran, add
+  a mutant for the fix and rerun the whole list at the new head; the
+  evidence must come from one run at the head it names.
+- A stub standing in for a query CLI (`kubectl -o jsonpath=...`, `gh --jq`,
+  `aws --query`) proves nothing about the query: assert the query string in
+  the stub's recorded argv, and run the changed function once, read-only,
+  against the real service.
 
 ## 8. Before opening the PR
 
@@ -453,4 +805,34 @@ Notes that the entry point does not tell you:
 - **Transient CI failures.** A job that dies before linting with a GitHub API
   5xx is transient: find the run with
   `gh pr checks <N> --json name,link,workflow`, confirm `main`'s recent runs
-  are green, then `gh run rerun <run-id> --failed`.
+  are green, then `gh run rerun <run-id> --failed`. The same holds for a red
+  `markdownlint` job whose failed log ends in a `reviewdog` 502 from the
+  reviews API: that step runs with `-fail-level=none`, so lint findings alone
+  never fail it.
+- **Waiting on CI.** When the review bot's check reports `skipping` (its
+  review limit), `gh pr checks <N> --watch` can exit 1 while the test job is
+  still pending; wait on the run itself with
+  `gh run watch <run-id> --exit-status` (the id is in the job URL,
+  `actions/runs/<id>/...`). A watch that ends with `operation timed out` lost
+  its connection, not the run: query `gh pr checks <N>` once more.
+- **CI-only failures.** CI runs on Linux, so filesystem behaviour (inode
+  reuse, for one) differs from macOS. Save
+  `gh run view <run> --job <job> --log-failed` to a file, grep it for
+  `FAILED` and for pytest's `E` lines, and turn the difference into a
+  deterministic local test before fixing it.
+- **`.pyc` files under `tests/fixtures`.** `test_no_live_keys_in_fixtures.sh`
+  scans every file there, and a `.pyc` embeds the absolute path of its
+  source, which can match the secret pattern. A test that imports a module
+  from `tests/fixtures` sets `sys.dont_write_bytecode = True` around the
+  import; run fixture generators with `python3 -B`. Delete stray
+  `__pycache__` files one by one. CI runs the Python and shell halves in
+  separate jobs, so only a full local run shows this.
+- **`tests/test_paths.sh` on macOS** can fail its "fire ledger: nothing
+  written under HOME/.praxis" case: it finds any file under the fake HOME,
+  and the macOS system Python writes bytecode under `$HOME/Library/Caches`.
+  Run the same test on a detached `main` worktree; when it fails there too,
+  record it as pre-existing.
+- **Background runs read the worktree.** Do not edit files while a
+  background test, RED or replay run reads the worktree: its result measured
+  mixed code. Stop the whole chain (not only the inner script, or the next
+  command in the chain still runs), finish the edits, commit, and rerun once.
