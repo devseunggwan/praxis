@@ -116,6 +116,12 @@ for `PRAXIS_CACHE_TTL_DAYS` (default 7) are swept; rebuild an older session
 from `state.db` with `_hermes.sync_transcript` (as
 `scripts/replay-session-merges.py` does).
 
+For a change to `sync_transcript` itself,
+[`scripts/transcript-sync-replay.py`](../scripts/transcript-sync-replay.py)
+`<main hooks/_lib> <branch hooks/_lib> <state.db copy>` inserts every
+session's rows one at a time, syncs both sides after each insert, compares
+the transcripts byte for byte, and prints per-sync time and bytes written.
+
 ## 5. Fixing an ambiguous marker parse
 
 The user's text can contain anything, so a parse cut from the marker scaffold
@@ -229,6 +235,12 @@ user rows, assistant rows whose `tool_calls` is
 tool rows keyed by `tool_call_id`, and the pending call's assistant row last.
 Then run the bridge probe above with that `session_id` and the pending call's
 id, and print the action plus the `[praxis:<gate>]` names.
+For a merge,
+[`scripts/bridge-merge-replay.py`](../scripts/bridge-merge-replay.py)
+`<scenario.json> [--bridge <bridge.py>]` builds that database from synthetic
+rows or a copied session, runs the bridge in a scratch `HERMES_HOME` and
+`PRAXIS_HOME`, and prints the action, the gates that answered and the `Why:`
+line.
 
 ### Host approval provider probe
 
@@ -431,6 +443,10 @@ method is [hook-prune-audit.md](hook-prune-audit.md)):
    time it, with a throwaway `session_id`: a real one updates that session's
    counters and self-check records. The first call per session is slower
    because it syncs the transcript.
+   [`scripts/bridge-latency-bench.py`](../scripts/bridge-latency-bench.py)
+   `--db <state.db>` does this on a copy of the database for an empty, the
+   median and the largest session, and times `sync_transcript` and
+   `session_cwd` in-process.
 6. **Report** the denominator, a table classing interventions as risk
    stopped / convention enforced / ceremony or false positive, the count of
    hooks that do not run, the cost (latency per call, extra round trips), and
