@@ -219,9 +219,13 @@ verification-metadata requirement.
    summary, and its `Done when:` line (Rule 30f reads it in the spine).
 3. **Move sentences, do not rewrite them.** Moved relative links go one
    level deeper (`](../` becomes `](../../`, `](references/x)` becomes
-   `](x)`), and in-page anchors `](#a)` become `](../SKILL.md#a)`. The only
-   new text in the spine is step summaries, a reference map and the
-   description.
+   `](x)`). Rewrite an in-page anchor `](#a)` by where its heading ends up:
+   it stays `](#a)` when the heading moves into the same reference file, and
+   becomes `](../SKILL.md#a)` when the heading stays in the spine. A link
+   whose heading moved to another reference file becomes `](other.md#a)`;
+   the survival check below reports that line, so name it in the commit
+   body. The only new text in the spine is step summaries, a reference map
+   and the description.
 4. **Prove nothing was dropped** before committing:
    [`scripts/skill-split-survival.py`](../scripts/skill-split-survival.py)
    `skills/<name> [<pre-split ref>]`, run from the repository root, checks

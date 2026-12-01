@@ -17,9 +17,9 @@ regenerating outputs is in
 3. Before proposing a fix, search closed PRs and issues for the host name
    (`gh pr list --state all --search <host>`). The platform may have been
    removed on purpose; read that issue's reason and the removal PR's file
-   list (`gh pr view <N> --json files`), and restore files with
-   `git show <merge-sha>~1:<path>`. Decide the scope (skills only, or the
-   hooks adapter too) before starting.
+   list (`gh pr view <N> --json files`), and restore files into the
+   worktree with `git restore --source <merge-sha>~1 -- <path>`. Decide the
+   scope (skills only, or the hooks adapter too) before starting.
 
 ## Checklist for one platform
 
@@ -71,28 +71,36 @@ Every item is required; the build and CI catch only some of them.
 
 ### Install proof in a throwaway HOME
 
-Never install into your own `~/.gemini`:
+Never install into your own `~/.gemini`, and give each install its own
+throwaway `HOME`: a second install of `praxis` into the same `HOME` fails
+as already installed, and a later skill count would read the first copy.
 
 ```bash
-GH=$(mktemp -d)
-HOME=$GH gemini extensions validate <worktree>
+LOCAL=$(mktemp -d); REMOTE=$(mktemp -d)
+HOME=$LOCAL gemini extensions validate <worktree> || echo "validate FAILED"
 # A local path asks a folder-trust y/N that --consent does not cover;
 # without input it hangs until the timeout.
-echo y | HOME=$GH timeout 120 gemini extensions install <worktree> --consent
+echo y | HOME=$LOCAL timeout 120 gemini extensions install <worktree> --consent \
+  || echo "local install FAILED rc=$?"
 # The gallery path: the remote URL at the pushed branch.
-HOME=$GH timeout 180 gemini extensions install <repo-url> --ref <branch> --consent
-HOME=$GH timeout 120 gemini skills list --all > "$GH/skills.log" 2>&1
-grep -c 'Location: .*/extensions/praxis/skills/' "$GH/skills.log"
-ls skills/*/SKILL.md | wc -l   # the two counts must match
+HOME=$REMOTE timeout 180 gemini extensions install <repo-url> --ref <branch> --consent \
+  || echo "remote install FAILED rc=$?"
+for GH in "$LOCAL" "$REMOTE"; do
+  HOME=$GH timeout 120 gemini skills list --all > "$GH/skills.log" 2>&1
+  grep -c 'Location: .*/extensions/praxis/skills/' "$GH/skills.log"
+done
+ls skills/*/SKILL.md | wc -l   # each count above must match this one
 ```
 
+- A `FAILED` line means that install proved nothing: fix it and rerun in a
+  new `HOME`.
 - Count `Location:` lines under `extensions/praxis/skills/`, not
   `[Enabled]`: Gemini lists its own built-in skills too. Compare against
   `skills/*/SKILL.md`, not `skills/*/`, since some directories hold no
   SKILL.md.
-- `ls "$GH/.gemini/extensions/praxis/hooks/hooks.json"` must fail (the
-  skills-only claim), and the installed `gemini-extension.json` must show
-  the overridden description.
+- In both homes, `ls "$GH/.gemini/extensions/praxis/hooks/hooks.json"` must
+  fail (the skills-only claim), and the installed `gemini-extension.json`
+  must show the overridden description.
 - **The gallery command without `--ref` installs the latest GitHub release,
   not the default branch.** A packaging fix reaches gallery users only once
   the release PR is merged and the release published. Say so in the PR body

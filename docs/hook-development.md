@@ -637,10 +637,22 @@ test executes whatever that code used to stop.
   (`$(touch "$TMPDIR/injected")`, then assert the file is absent), never a
   destructive command: a fake command that forwards its argv through
   `/bin/sh -c` executes it.
-- Restore a mutated file from a copy (`cp f f.orig`, mutate, test,
-  `mv f.orig f`), or commit first; `git checkout <file>` restores the index
-  and wipes uncommitted work in that file. End the script with
-  `git status --short` and paste its output as the evidence.
+- Restore a mutated file from a copy, or commit first; `git checkout <file>`
+  restores the index and wipes uncommitted work in that file. The time limit
+  above can stop the script mid-test, so restore from a trap, not from the
+  script's last line:
+
+  ```bash
+  cp f f.orig
+  trap 'mv f.orig f' EXIT
+  trap 'exit 143' INT TERM   # turn timeout's TERM into a normal exit
+  # mutate f, run the test
+  ```
+
+  A `SIGKILL` (`timeout -k`) skips the trap, so prefer a disposable
+  worktree (`git worktree add --detach <dir> HEAD`) for long lists. After
+  every run, finished or interrupted, check `git status --short` (and that
+  no `*.orig` is left) and paste its output as the evidence.
 - Run mutants alone: anything else that reads the worktree meanwhile (a
   background review, a build, a replay) sees mutated code. Keep untracked
   probe files in a separate detached worktree of the head.
