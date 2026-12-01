@@ -565,6 +565,9 @@ To regenerate after changing `manifests/*.json` or `VERSION`:
 ./scripts/check-plugin-manifests.py   # verify no drift
 ```
 
+To add or restore a host package (a `manifests/platforms/*.json` entry) or
+prove that one installs, follow [docs/packaging.md](docs/packaging.md).
+
 `check-plugin-manifests.py` also verifies (a) every hook in
 `hooks/manifest.json` appears in `docs/hook/INDEX.md`, (b) every row for it
 names in its **Trigger** cell exactly the events the manifest registers —
@@ -689,6 +692,21 @@ This is the single entry point. It runs pytest, all shell-based hook tests,
 `ruff check`, `mypy`, and `shellcheck` under one
 exit code gate, plus an advisory
 markdownlint pass over the markdown files your branch changed.
+
+**Without a virtualenv.** The runner calls the `python3` on `PATH`, so a
+system Python without pytest drops the pytest step and the run exits 1.
+Supply the CI tool versions through `uv` instead, with the pins from the
+install line in `.github/workflows/ci.yml`:
+
+```bash
+PRAXIS_TEST_PART=python uv run --no-project --with pytest \
+  --with PyYAML==6.0.3 --with coverage==7.16.0 --with ruff==0.15.8 \
+  --with mypy==1.20.0 --with types-PyYAML==6.0.12.20260815 \
+  bash scripts/run-tests.sh
+```
+
+Read each step's header in the log (`=== pytest ===` and the rest), not only
+the exit code.
 
 All four static checks — `ruff`, `mypy`, `shellcheck`, and `markdownlint` — skip with
 an explicit `SKIPPED:` line when the tool is not installed, so a missing
