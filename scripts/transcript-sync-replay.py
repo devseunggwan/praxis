@@ -15,7 +15,11 @@ rows that are inactive in the source and sync once more.
 
 Prints ``{sessions, syncs, equal, diff, appends, rebuilds, deact_sessions,
 deact_equal}`` and, for the median and the largest session, per-sync time and
-bytes written over the last ``--last`` syncs (default: ``$LAST`` or 30).
+bytes written over the last ``--last`` syncs (default: ``$LAST`` or 30), counted
+the same way on both sides: the appended tail when a sync kept the file's
+inode, else the whole rebuilt file, plus the ``.state`` sidecar if present.
+A session whose rows are all inactive is replayed too; its final sync must
+match on both sides (both ``None`` or the same bytes).
 A real database means thousands of syncs: run it in the background.
 Exits 1 when any sync differs, 2 on bad input. Stdlib only.
 """
@@ -57,6 +61,14 @@ def load(name: str, lib: Path) -> ModuleType:
     return mod
 
 
+def _written(path: Path, ino0: int | None, size0: int) -> int:
+    """Bytes one sync wrote: the appended tail when the file kept its inode,
+    else the whole rebuilt file, plus the state sidecar when there is one."""
+    appended = ino0 is not None and path.stat().st_ino == ino0
+    state = path.with_name(path.name + ".state")
+    return path.stat().st_size - (size0 if appended else 0) + (state.stat().st_size if state.exists() else 0)
+
+
 def replay(main_mod: ModuleType, branch_mod: ModuleType, src_db: Path, work: Path,
            last: int) -> tuple[dict, dict]:
     src = sqlite3.connect(f"file:{src_db}?mode=ro", uri=True)
@@ -66,8 +78,10 @@ def replay(main_mod: ModuleType, branch_mod: ModuleType, src_db: Path, work: Pat
         src.close()
         raise ValueError(f"no messages table in {src_db}")
     schema = schema_row[0]
+    # Every session, including one whose rows are all inactive: its final sync
+    # is the empty-transcript case, compared like any other.
     sessions = src.execute("SELECT session_id, sum(active) FROM messages GROUP BY session_id "
-                           "HAVING sum(active) > 0 ORDER BY 2").fetchall()
+                           "ORDER BY 2").fetchall()
     totals = {"sessions": 0, "syncs": 0, "equal": 0, "diff": 0, "appends": 0, "rebuilds": 0,
               "deact_sessions": 0, "deact_equal": 0}
     pick = {sessions[len(sessions) // 2][0]: "median", sessions[-1][0]: "largest"} if sessions else {}
@@ -91,6 +105,8 @@ def replay(main_mod: ModuleType, branch_mod: ModuleType, src_db: Path, work: Pat
             conn.commit()
             prev = next(iter(out_b.glob("*.jsonl")), None) if out_b.exists() else None
             ino0, size0 = (prev.stat().st_ino, prev.stat().st_size) if prev else (None, 0)
+            prev_m = next(iter(out_m.glob("*.jsonl")), None) if out_m.exists() else None
+            ino0_m, size0_m = (prev_m.stat().st_ino, prev_m.stat().st_size) if prev_m else (None, 0)
             t = time.perf_counter()
             pb = branch_mod.sync_transcript(sid, out_b, db)
             tb = time.perf_counter() - t
@@ -107,19 +123,18 @@ def replay(main_mod: ModuleType, branch_mod: ModuleType, src_db: Path, work: Pat
             appended = ino0 is not None and pb.stat().st_ino == ino0
             totals["appends" if appended else "rebuilds"] += 1
             if label and i >= len(rows) - last:
-                state = pb.with_name(pb.name + ".state")
-                jb = pb.stat().st_size - (size0 if appended else 0)
                 times["branch"].append(tb)
                 times["main"].append(tm)
-                written["branch"].append(jb + (state.stat().st_size if state.exists() else 0))
-                written["main"].append(pm.stat().st_size)
+                written["branch"].append(_written(pb, ino0, size0))
+                written["main"].append(_written(pm, ino0_m, size0_m))
         gone = [r[id_col] for r in rows if not r[active_col]]
         if gone:
             conn.execute(f"UPDATE messages SET active = 0 WHERE id IN ({', '.join('?' * len(gone))})", gone)
             conn.commit()
             pb, pm = branch_mod.sync_transcript(sid, out_b, db), main_mod.sync_transcript(sid, out_m, db)
             totals["deact_sessions"] += 1
-            totals["deact_equal"] += bool(pb and pm and pb.read_bytes() == pm.read_bytes())
+            totals["deact_equal"] += (pb is None and pm is None) or bool(
+                pb and pm and pb.read_bytes() == pm.read_bytes())
         conn.close()
         if label:
             bench[label] = (active, times, written)

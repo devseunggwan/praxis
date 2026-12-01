@@ -18,7 +18,9 @@ or a copy of a recorded one::
      "override": {"<message id>": "<content>"}}  # optional: rewrite a row
 
 which copies that session's active rows up to the chosen ``gh pr merge`` call
-(the first one when ``call_id`` is absent; get ids from ``messages.tool_calls``).
+(the first terminal call whose shell-tokenized command runs ``gh pr merge``,
+not one that mentions it, when ``call_id`` is absent; get ids from
+``messages.tool_calls``).
 
 The script builds a scratch ``state.db`` (``HERMES_HOME``) and ``PRAXIS_HOME``
 under a temp dir, appends the pending merge call as the last assistant row (as
@@ -34,8 +36,8 @@ on a synthetic command, or ``side-effect-scan`` answers first and the merge
 gate's verdict never shows.
 
 ``--bridge`` defaults to ``plugins/hermes/bridge.py`` in this checkout; pass
-``main``'s copy and the branch's to compare. Exits 2 on a bad scenario or a
-bridge that prints no JSON. Stdlib only.
+``main``'s copy and the branch's to compare. Exits 2 on a bad scenario, or a
+bridge that exits nonzero or prints no JSON. Stdlib only.
 """
 from __future__ import annotations
 
@@ -43,6 +45,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -63,12 +66,54 @@ def call_row(call_id: str, command: str) -> str:
                         "function": {"name": "terminal", "arguments": json.dumps({"command": command})}}])
 
 
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+_SEPARATORS = set(";&|()\n")
+
+
+def invokes_merge(command: str) -> bool:
+    """True when a command segment runs ``gh pr merge`` (after any ``VAR=value``).
+
+    The command is tokenized like a shell, so a mention inside quotes, an
+    ``echo`` argument or a comment is not a merge.
+    """
+    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n")
+    lex.whitespace = " \t\r"  # a newline separates commands, as `;` does
+    lex.whitespace_split = True
+    try:
+        tokens = list(lex)
+    except ValueError:  # unbalanced quotes: not a command we can read
+        return False
+    segment: list[str] = []
+    for token in tokens + [";"]:
+        if token and set(token) <= _SEPARATORS:
+            while segment and _ASSIGNMENT.match(segment[0]):
+                segment.pop(0)
+            if segment[:3] == ["gh", "pr", "merge"]:
+                return True
+            segment = []
+        else:
+            segment.append(token)
+    return False
+
+
+def _call_command(call: dict) -> str | None:
+    fn = call.get("function") or {}
+    if fn.get("name") != "terminal":
+        return None
+    try:
+        command = json.loads(fn.get("arguments") or "{}").get("command")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    return command if isinstance(command, str) else None
+
+
 def pick_call(tool_calls: str, want: str | None) -> dict | None:
-    """The merge call of one assistant row: the one with id ``want``, else the first ``gh pr merge``."""
+    """The merge call of one assistant row: the one with id ``want``, else the
+    first terminal call that runs ``gh pr merge``."""
     for call in json.loads(tool_calls) or []:
         if want and call.get("id") == want:
             return call
-        if not want and "gh pr merge" in call.get("function", {}).get("arguments", ""):
+        if not want and invokes_merge(_call_command(call) or ""):
             return call
     return None
 
@@ -158,8 +203,13 @@ def main(argv: list[str] | None = None) -> int:
                "session_id": sid, "cwd": str(home), "extra": {"tool_call_id": call_id}}
     proc = subprocess.run([a.python, str(bridge)], input=json.dumps(payload), capture_output=True,
                           text=True, env=env, cwd=str(home), timeout=90)
+    # A working bridge always prints one JSON line; Hermes turns a crash into a block.
+    if proc.returncode != 0 or not proc.stdout.strip():
+        print(f"error: bridge failed (rc={proc.returncode}): {proc.stderr.strip()[-300:]!r}",
+              file=sys.stderr)
+        return 2
     try:
-        out = json.loads(proc.stdout.strip() or "{}")
+        out = json.loads(proc.stdout.strip())
     except json.JSONDecodeError:
         print(f"error: bridge printed no JSON (rc={proc.returncode}): {proc.stdout[:300]!r}",
               file=sys.stderr)

@@ -24,8 +24,10 @@ variable must now differ from a base that does not. Edit ``CLEAR_ENV`` /
 ``CONTROL_ENV`` for another variable.
 
 Prints one JSON stats line, then one line per differing call (the corpus is
-private: keep the output local). Exits 2 on bad input. Run it with a Python
-that has the repo's runtime deps.
+private: keep the output local). A call whose approval check exits nonzero
+(a crash: the check exits 0 on every verdict) counts as an error, with its
+stderr tail, never as identical. Exits 1 when any call errored, 2 on bad
+input. Run it with a Python that has the repo's runtime deps.
 """
 from __future__ import annotations
 
@@ -66,10 +68,17 @@ def load_replay(branch: Path) -> ModuleType:
 
 
 def approval_out(python: str, impl: Path, transcript: str, cmd: str, env: dict[str, str]) -> str:
+    """The approval check's stdout; raises when the check did not run to completion.
+
+    The check exits 0 on every verdict (allow prints nothing, ask prints JSON),
+    so a nonzero exit is a crash, not a result to compare.
+    """
     payload = {"tool_name": "Bash", "tool_input": {"command": cmd}, "transcript_path": transcript,
                "session_id": "replay", "tool_use_id": "replay-call"}
     proc = subprocess.run([python, str(impl)], input=json.dumps(payload), capture_output=True,
                           text=True, env=env, timeout=60)
+    if proc.returncode != 0:
+        raise RuntimeError(f"approval check {impl} exited {proc.returncode}: {proc.stderr.strip()[-200:]}")
     return proc.stdout
 
 
@@ -132,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
                         pb = approval_out(a.python, pm_branch, path, cmd, env)
                     except Exception as exc:  # noqa: BLE001 - tally, never stop
                         stats["errors"] += 1
-                        diffs.append(("error", os.path.basename(f), i, repr(exc)[:120]))
+                        diffs.append(("error", os.path.basename(f), i, repr(exc)[:300]))
                         continue
                     for name, same in (("momentum", a_reason == b_reason), ("premerge", pa == pb)):
                         stats[f"{name}_{'same' if same else 'diff'}"] += 1
@@ -142,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps(stats))
     for d in diffs:
         print(*d)
-    return 0
+    return 1 if stats["errors"] else 0
 
 
 if __name__ == "__main__":

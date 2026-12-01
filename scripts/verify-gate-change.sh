@@ -60,7 +60,9 @@ if [ "$RUN_TESTS" = 1 ]; then
 fi
 { echo "$sha"; python3 scripts/replay-merge-gate-corpus.py .; echo "replay rc=$?"; } > "$OUT/replay.log" 2>&1
 if [ -n "$SESSION" ] && [ -n "$MAIN" ]; then
-  { echo "$sha"; python3 scripts/replay-session-merges.py "$MAIN" "$SESSION"; } > "$OUT/session-main.log" 2>&1
+  # session-main.log measures the gate in $MAIN, so it starts with $MAIN's SHA.
+  main_sha=$(git -C "$MAIN" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+  { echo "$main_sha"; echo "branch $sha"; python3 scripts/replay-session-merges.py "$MAIN" "$SESSION"; } > "$OUT/session-main.log" 2>&1
   { echo "$sha"; python3 scripts/replay-session-merges.py . "$SESSION"; } > "$OUT/session-branch.log" 2>&1
 fi
 echo "done $sha"

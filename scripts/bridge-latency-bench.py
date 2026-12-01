@@ -22,7 +22,8 @@ Prints:
    and the largest session (the per-call costs that grow with session length).
 
 Numbers are noisy under machine load: report median and max, not one run.
-Stdlib only.
+Exits 1 when a bridge run exits nonzero or prints nothing (no sample is
+recorded for it), 2 on bad input. Stdlib only.
 """
 from __future__ import annotations
 
@@ -51,6 +52,10 @@ PAYLOADS: dict[str, tuple[str, dict]] = {
     "mcp": ("mcp__srv__tool", {"sql": "select 1"}),
 }
 EMPTY_SESSION = "bench-throwaway-0000"
+
+
+class BridgeError(Exception):
+    """The bridge exited nonzero or printed nothing."""
 
 
 def default_db() -> Path | None:
@@ -97,8 +102,12 @@ def bridge_once(python: str, bridge: Path, work: Path, sid: str, tool: str,
     proc = subprocess.run([python, str(bridge)], input=json.dumps(payload), capture_output=True,
                           text=True, env=env, cwd=str(work), timeout=60)
     elapsed = time.perf_counter() - start
+    # A working bridge always prints one JSON line (`{}` is a no-op allow).
+    # Hermes turns a crash into a block, so a failed run is no `allow` sample.
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise BridgeError(f"bridge failed (rc={proc.returncode}): {proc.stderr.strip()[-300:]!r}")
     try:
-        action = (json.loads(proc.stdout or "{}") or {}).get("action", "allow")
+        action = (json.loads(proc.stdout) or {}).get("action", "allow")
     except json.JSONDecodeError:
         action = "unparsed"
     return elapsed, str(action)
@@ -164,7 +173,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n## session={label} active_rows={n}")
         for name in names:
             tool, args = PAYLOADS[name]
-            res = [bridge_once(a.python, bridge, work, sid, tool, args) for _ in range(a.reps)]
+            try:
+                res = [bridge_once(a.python, bridge, work, sid, tool, args) for _ in range(a.reps)]
+            except BridgeError as exc:
+                print(f"error: {name}: {exc}", file=sys.stderr)
+                return 1
             ts = [r[0] for r in res]
             print(f"{name:22s} median={statistics.median(ts):.3f}s max={max(ts):.3f}s "
                   f"actions={sorted({r[1] for r in res})}")

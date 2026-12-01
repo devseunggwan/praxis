@@ -9,8 +9,11 @@ Every non-blank line of ``<skill dir>/SKILL.md`` at ``<git ref>`` (default
 ``HEAD``: run it before committing the split) must appear in the working-tree
 ``SKILL.md`` or one of its ``references/*.md`` files, allowing the link
 rewrites a move one directory deeper needs (``](../`` to ``](../../``,
-``](references/x)`` to ``](x)``). ``<skill dir>`` is relative to ``--root``
-(default: the current directory, which must be inside the git repository).
+``](references/x)`` to ``](x)``, and an in-page anchor ``](#a)`` to
+``](../SKILL.md#a)`` when its heading stays in the spine). A link that moved
+together with its heading keeps ``](#a)`` and matches unchanged. ``<skill dir>``
+is relative to ``--root`` (default: the current directory, which must be
+inside the git repository).
 
 Prints each line that did not survive and a count. Exits 0 when every line
 survived, 1 when any is missing, 2 on bad input. Stdlib only.
@@ -27,10 +30,16 @@ def deepen(line: str) -> str:
     return line.replace("](../", "](../../").replace("](references/", "](")
 
 
+def moved_forms(line: str) -> set[str]:
+    """``line`` as it may read after moving into ``references/``."""
+    deep = deepen(line)
+    return {deep, deep.replace("](#", "](../SKILL.md#")}
+
+
 def missing_lines(old: str, texts: list[str]) -> tuple[list[str], int]:
     pool = {line for t in texts for line in t.split("\n")}
     lines = [line for line in old.split("\n") if line.strip()]
-    return [line for line in lines if line not in pool and deepen(line) not in pool], len(lines)
+    return [line for line in lines if line not in pool and not moved_forms(line) & pool], len(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
