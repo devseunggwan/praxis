@@ -275,10 +275,15 @@ def test_bridge_merge_replay_selects_a_merge_invocation_not_a_mention(tmp_path, 
     assert merge_replay.main([str(copy), "--bridge", str(bridge), "--python", "/bin/sh"]) == 0
     assert "command: cd /tmp && GH_X=1 gh pr merge 2 --repo o/r --squash" in capsys.readouterr().out
     for mention in ("echo 'gh pr merge 1'", "echo gh pr merge 1", "grep 'gh pr merge' log",
-                    'git commit -m "gh pr merge 1"', "gh pr view 1 # gh pr merge 1",
-                    "echo ';' gh pr merge 1", 'echo "&&" gh pr merge 1', "echo '|' gh pr merge 1"):
+                    'git commit -m "gh pr merge 1"', "gh pr view 1 # gh pr merge 1"):
         assert merge_replay.pick_call(_terminal_call("x", mention), None) is None, mention
-    for real in ("gh pr merge 1", "(gh pr merge 1)", "ls; gh pr merge 1 --squash"):
+    # The replay picks what the merge-gate reads as a merge, nothing more or less. The gate's
+    # tokenizer drops quoting around separators, so it asks on these too; the replay must follow.
+    for gate_reads_as_merge in ("echo ';' gh pr merge 1", 'echo "&&" gh pr merge 1', "echo '|' gh pr merge 1",
+                                "echo \\; gh pr merge 1", "echo \\&\\& gh pr merge 1"):
+        assert merge_replay.pick_call(_terminal_call("x", gate_reads_as_merge), None) is not None, gate_reads_as_merge
+    for real in ("gh pr merge 1", "(gh pr merge 1)", "ls; gh pr merge 1 --squash",
+                 "gh -R o/r pr merge 1", "GH_X=1 gh pr merge 1"):
         assert merge_replay.pick_call(_terminal_call("x", real), None) is not None, real
     assert merge_replay.pick_call(_terminal_call("x", "echo hi"), "x") is not None
 

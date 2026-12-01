@@ -18,8 +18,8 @@ or a copy of a recorded one::
      "override": {"<message id>": "<content>"}}  # optional: rewrite a row
 
 which copies that session's active rows up to the chosen ``gh pr merge`` call
-(the first terminal call whose shell-tokenized command runs ``gh pr merge``,
-not one that mentions it, when ``call_id`` is absent; get ids from
+(the first terminal call the merge-gate itself reads as ``gh pr merge``, using
+the gate's own tokenizer and check, when ``call_id`` is absent; get ids from
 ``messages.tool_calls``).
 
 The script builds a scratch ``state.db`` (``HERMES_HOME``) and ``PRAXIS_HOME``
@@ -42,10 +42,11 @@ bridge that exits nonzero or prints no JSON. Stdlib only.
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib.util
 import json
 import os
 import re
-import shlex
 import sqlite3
 import subprocess
 import sys
@@ -66,41 +67,32 @@ def call_row(call_id: str, command: str) -> str:
                         "function": {"name": "terminal", "arguments": json.dumps({"command": command})}}])
 
 
-_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-_SEPARATORS = set(";&|()\n")
+@functools.cache
+def _merge_detector():
+    """The merge-gate's own pieces: its tokenizer, segment walk and `gh pr merge` test.
+
+    Loaded from this checkout so the replay picks exactly the calls the gate
+    itself treats as merges (quotes, escapes, `VAR=value` prefixes, gh global
+    flags included), instead of a second hand-written shell reader.
+    """
+    lib = REPO / "hooks" / "_lib"
+    if str(lib) not in sys.path:
+        sys.path.insert(0, str(lib))
+    import _shell_tokenize  # type: ignore[import-not-found]
+    spec = importlib.util.spec_from_file_location(
+        "_replay_merge_gate_approval", REPO / "hooks" / "preflight-gate" / "merge-gate" / "approval.py")
+    if spec is None or spec.loader is None:
+        raise ScenarioError("cannot load hooks/preflight-gate/merge-gate/approval.py")
+    approval = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(approval)
+    return _shell_tokenize.safe_tokenize, _shell_tokenize.iter_command_starts, approval.is_gh_pr_merge
 
 
 def invokes_merge(command: str) -> bool:
-    """True when a command segment runs ``gh pr merge`` (after any ``VAR=value``).
-
-    The command is tokenized like a shell, so a mention inside quotes, an
-    ``echo`` argument or a comment is not a merge. Tokens keep their quotes
-    while separators are found, so a quoted ``';'`` stays an argument.
-    """
-    lex = shlex.shlex(command, posix=False, punctuation_chars=";&|()\n")
-    lex.whitespace = " \t\r"  # a newline separates commands, as `;` does
-    lex.whitespace_split = True
-    try:
-        tokens = list(lex)
-    except ValueError:  # unbalanced quotes: not a command we can read
-        return False
-    segment: list[str] = []
-    for token in tokens + [";"]:
-        if token and set(token) <= _SEPARATORS:
-            while segment and _ASSIGNMENT.match(segment[0]):
-                segment.pop(0)
-            if [_unquote(word) for word in segment[:3]] == ["gh", "pr", "merge"]:
-                return True
-            segment = []
-        else:
-            segment.append(token)
-    return False
-
-
-def _unquote(word: str) -> str:
-    if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"":
-        return word[1:-1]
-    return word
+    """True when the merge-gate would read ``command`` as running ``gh pr merge``."""
+    tokenize, command_starts, is_merge = _merge_detector()
+    tokens = tokenize(command)
+    return bool(tokens) and any(is_merge(argv) for argv in command_starts(tokens))
 
 
 def _call_command(call: dict) -> str | None:
