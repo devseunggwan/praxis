@@ -129,6 +129,11 @@ envelope. An empty envelope is recorded only when the reviewer profile's
 `read_file`; otherwise it names the files it skipped. The reviewer's stdout
 and the prompt stay beside the diff (`.reviewer.out`, `.prompt.txt`), so no
 caller writes its own wrapper script or edits an older prompt for a new head.
+The validated envelope is the `.envelope.json` file beside the record (also
+the record JSON's `envelope` field): read each candidate's `file`, `line` and
+`evidence` there
+to refute it or list it under Open items. When the PR head moves while the
+reviewer runs, `run` refuses to record and you run it again.
 
 Name the repository in the merge (`--repo` or the PR URL) and run it alone, or
 pin the reviewed head with `--match-head-commit <sha>`; otherwise the gate
