@@ -49,6 +49,8 @@ printf '%s\\n' "$@" > "$state/hermes_argv"
 while [ $# -gt 0 ]; do [ "$1" = --query-file ] && cp "$2" "$state/prompt"; shift; done
 cat "$state/hermes_out"
 cat "$state/hermes_err" >&2
+# simulate a push landing while the reviewer runs
+[ -f "$state/hermes_then_head" ] && cp "$state/hermes_then_head" "$state/head"
 exit "$(cat "$state/hermes_rc" 2>/dev/null || echo 0)"
 """
 
@@ -187,7 +189,11 @@ def test_fenced_envelope_with_trailing_lines_is_accepted(env):
     assert _gate(env) == 0
 
 
-@pytest.mark.parametrize("output, count", [("no json here", 0), ('{"findings": []}\n{"findings": []}', 2)])
+@pytest.mark.parametrize("output, count", [
+    ("no json here", 0),
+    ('{"findings": []}\n{"findings": []}', 2),
+    ('{"findings": []} {"findings": []}', 2),  # same line
+])
 def test_output_without_exactly_one_envelope_is_refused(env, output, count):
     _reviewer_says(env, output)
     result = _run(env)
@@ -244,3 +250,42 @@ def test_empty_envelope_from_a_reviewer_that_read_everything_is_recorded(env):
     assert result.returncode == 0, result.stderr
     assert "0 candidate(s)" in result.stdout
     assert _gate(env) == 0
+
+
+def test_read_file_arguments_stored_as_an_object_still_count(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    env["db"].parent.mkdir(parents=True, exist_ok=True)
+    calls = [
+        {"function": {"name": "read_file", "arguments": "not json"}},
+        {"function": {"name": "read_file", "arguments": {"path": _diff_path(env)}}},
+        {"function": {"name": "read_file", "arguments": json.dumps({"path": str(env["repo"] / "x.py")})}},
+    ]
+    with sqlite3.connect(env["db"]) as con:
+        con.execute("create table messages (session_id text, tool_calls text)")
+        con.execute("insert into messages values (?, ?)", (SESSION, json.dumps(calls)))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+
+
+def test_head_that_moves_during_the_review_is_not_recorded(env):
+    # another prepare already left a pending marker for the newer head with the same diff
+    reviewed = env["head"]
+    (env["state"] / "head").write_text("b" * 40)
+    assert _recorder(env, "prepare", "--pr", URL).returncode == 0
+    (env["state"] / "head").write_text(reviewed)
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    (env["state"] / "hermes_then_head").write_text("b" * 40)
+    result = _run(env)
+    assert result.returncode == 1
+    assert f"moved from {reviewed[:7]} to bbbbbbb during the review" in result.stderr
+    assert not _record_file(env).with_name(f"github.com__acme__widgets__7__{'b' * 40}.json").exists()
+
+
+def test_quoted_diff_header_path_is_decoded(env):
+    diff = ('diff --git "a/caf\\303\\251 x.py" "b/caf\\303\\251 x.py"\n'
+            "--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+y = 1\n")
+    (env["state"] / "diff").write_text(diff)
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    assert _run(env).returncode == 0
+    repo = os.path.realpath(env["repo"])
+    assert f"1. {repo}/café x.py (diff lines 1-5)" in (env["state"] / "prompt").read_text()

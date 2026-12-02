@@ -48,7 +48,6 @@ _BRIEF = _SKILL_DIR / "references" / "reviewer-brief.md"
 # Changed files a perf/leak reviewer has nothing to read in
 _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg", ".png", ".jpg", ".gif", ".snap")
 _SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
-_ENVELOPE_START = re.compile(r"^[ \t]*\{", re.M)
 
 
 class RecordError(Exception):
@@ -126,8 +125,10 @@ def _row(head: str, envelope: dict) -> str:
             f"candidates {where}, read-only reviewer, not verified by execution | PASS(mock) |")
 
 
-def commit(pr: str, envelope_path: str) -> str:
+def commit(pr: str, envelope_path: str, reviewed_head: str | None = None) -> str:
     url, head, diff = _live(pr)
+    if reviewed_head is not None and head != reviewed_head:
+        raise RecordError(f"{url} moved from {reviewed_head[:7]} to {head[:7]} during the review; run again")
     record, _, pending_path = _paths(url, head)
     if not os.path.isfile(pending_path):
         raise RecordError(f"no `prepare` for {url} at head {head[:7]}; the head may have moved, run prepare again")
@@ -159,8 +160,18 @@ def _code_files(diff: str) -> list[_ChangedFile]:
             continue
         if path and not deleted and not path.lower().endswith(_NON_CODE):
             files.append(_ChangedFile(path, first, number - 1))
-        path, first, deleted = line.rsplit(" b/", 1)[-1], number, False
+        path, first, deleted = _header_path(line), number, False
     return files
+
+
+def _header_path(header: str) -> str:
+    """The b-side path of a `diff --git` header, decoding git's C-quoted form ("b/tab\\there")."""
+    start = header.rfind(' "b/')
+    if not header.endswith('"') or start < 0:
+        return header.rsplit(" b/", 1)[-1]
+    # unicode_escape reads raw bytes as latin-1, so octal escapes and raw UTF-8 both come back as bytes
+    quoted = header[start + 4:-1]
+    return quoted.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
 
 
 def _require_clean_head(repo: str, head: str) -> None:
@@ -204,13 +215,16 @@ def _extract_envelope(out: str) -> dict[str, Any]:
     """The one JSON object with a `findings` key in the reviewer's stdout (bare or fenced)."""
     decoder = json.JSONDecoder()
     found = []
-    for match in _ENVELOPE_START.finditer(out):
+    start = out.find("{")
+    while start >= 0:
         try:
-            value, _ = decoder.raw_decode(out, match.end() - 1)
+            value, end = decoder.raw_decode(out, start)
         except ValueError:
+            start = out.find("{", start + 1)
             continue
         if isinstance(value, dict) and "findings" in value:
             found.append(value)
+        start = out.find("{", end)  # past this object, so a second envelope on the same line is seen too
     if len(found) != 1:
         raise RecordError(f"expected exactly one envelope in the reviewer output, found {len(found)}")
     return found[0]
@@ -237,10 +251,19 @@ def _read_file_args(raw: str) -> list[str]:
     """The `path` of each read_file call in one tool_calls cell; [] when the cell is not that shape."""
     try:
         calls = [call.get("function") or {} for call in json.loads(raw)]
-        return [json.loads(fn.get("arguments") or "{}").get("path") or ""
-                for fn in calls if fn.get("name") == "read_file"]
     except (ValueError, TypeError, AttributeError):
         return []
+    return [_call_path(fn) for fn in calls if fn.get("name") == "read_file"]
+
+
+def _call_path(function: dict[str, Any]) -> str:
+    """`path` of one call; arguments are a JSON string as Hermes stores them, or already an object."""
+    args = function.get("arguments") or {}
+    try:
+        parsed = json.loads(args) if isinstance(args, str) else args
+        return str(parsed.get("path") or "")
+    except (ValueError, AttributeError):
+        return ""
 
 
 def _require_coverage(session_log: str, profile: str, required: list[str], out_path: str) -> None:
@@ -275,7 +298,7 @@ def run(pr: str, repo: str, profile: str, timeout: int) -> str:
         _require_coverage(out + "\n" + err, profile, [diff_path, *(os.path.join(repo, f.path) for f in files)],
                           out_path)
     _publish(envelope_path, json.dumps(envelope))
-    return commit(url, envelope_path)
+    return commit(url, envelope_path, reviewed_head=head)
 
 
 def main(argv: list[str] | None = None) -> int:
