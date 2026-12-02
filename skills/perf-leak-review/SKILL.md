@@ -125,8 +125,9 @@ code files with their diff line ranges) next to the diff, runs
 stdout, and runs `commit`. It refuses a checkout that is not clean at the PR
 head, a reviewer that exits non-zero, and output without exactly one
 envelope. An empty envelope is recorded only when the reviewer profile's
-`state.db` shows that session opened the diff and every listed file with
-`read_file`; otherwise it names the files it skipped. The reviewer's stdout
+`state.db` shows that session (and any segment it was compressed from) read
+the diff and every listed file with a `read_file` call that did not fail;
+otherwise it names the files it skipped. The reviewer's stdout
 and the prompt stay beside the diff (`.reviewer.out`, `.prompt.txt`), so no
 caller writes its own wrapper script or edits an older prompt for a new head.
 The validated envelope is the `.envelope.json` file beside the record (also
