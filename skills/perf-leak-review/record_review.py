@@ -168,10 +168,18 @@ def _header_path(header: str) -> str:
     """The b-side path of a `diff --git` header, decoding git's C-quoted form ("b/tab\\there")."""
     start = header.rfind(' "b/')
     if not header.endswith('"') or start < 0:
-        return header.rsplit(" b/", 1)[-1]
+        return _unquoted_header_path(header[len("diff --git "):])
     # unicode_escape reads raw bytes as latin-1, so octal escapes and raw UTF-8 both come back as bytes
     quoted = header[start + 4:-1]
     return quoted.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
+
+
+def _unquoted_header_path(rest: str) -> str:
+    """`a/<p> b/<p>`: split at the middle when both sides match, since <p> itself may contain " b/"."""
+    middle = len(rest) // 2
+    if len(rest) % 2 and rest[middle] == " " and rest[2:middle] == rest[middle + 3:]:
+        return rest[middle + 3:]
+    return rest.rsplit(" b/", 1)[-1]  # a rename: the sides differ, take the last separator
 
 
 def _require_clean_head(repo: str, head: str) -> None:
@@ -238,22 +246,51 @@ def _state_db(profile: str) -> Path:
     return root / "state.db" if profile == "default" else root / "profiles" / profile / "state.db"
 
 
+_MAX_LINEAGE = 50  # compression segments walked back from the printed session
+
+
 def _read_paths(db: Path, session_id: str) -> set[str]:
-    """Real paths the session opened with read_file, from its state.db (read-only)."""
+    """Real paths the reviewer read successfully, across the session and the segments it was compressed from."""
     uri = f"file:{db}?mode=ro"
     with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
-        rows = con.execute("select tool_calls from messages where session_id = ? and tool_calls is not null",
-                           (session_id,)).fetchall()
-    return {os.path.realpath(os.path.expanduser(path)) for (raw,) in rows for path in _read_file_args(raw) if path}
+        sessions = _lineage(con, session_id)
+        marks = ",".join("?" * len(sessions))
+        calls = con.execute(f"select tool_calls from messages where session_id in ({marks}) and tool_calls is not null",
+                            sessions).fetchall()
+        failed = {call_id for call_id, content in con.execute(
+            f"select tool_call_id, content from messages where session_id in ({marks}) and role = 'tool'", sessions)
+            if _is_error_result(content)}
+    return {os.path.realpath(os.path.expanduser(path)) for (raw,) in calls
+            for call_id, path in _read_file_calls(raw) if path and call_id not in failed}
 
 
-def _read_file_args(raw: str) -> list[str]:
-    """The `path` of each read_file call in one tool_calls cell; [] when the cell is not that shape."""
+def _lineage(con: sqlite3.Connection, session_id: str) -> list[str]:
+    """The session and its parents: Hermes continues a compressed session under a new id."""
+    chain = [session_id]
+    while len(chain) < _MAX_LINEAGE:
+        row = con.execute("select parent_session_id from sessions where id = ?", (chain[-1],)).fetchone()
+        if not row or not row[0] or row[0] in chain:
+            break
+        chain.append(row[0])
+    return chain
+
+
+def _is_error_result(content: str | None) -> bool:
+    """A tool result Hermes stored as a failure: a JSON object with `error`, or `success: false`."""
     try:
-        calls = [call.get("function") or {} for call in json.loads(raw)]
+        result = json.loads(content or "")
+    except ValueError:
+        return False
+    return isinstance(result, dict) and (bool(result.get("error")) or result.get("success") is False)
+
+
+def _read_file_calls(raw: str) -> list[tuple[str, str]]:
+    """(call id, path) of each read_file call in one tool_calls cell; [] when the cell is not that shape."""
+    try:
+        calls = [(call.get("id") or call.get("call_id") or "", call.get("function") or {}) for call in json.loads(raw)]
     except (ValueError, TypeError, AttributeError):
         return []
-    return [_call_path(fn) for fn in calls if fn.get("name") == "read_file"]
+    return [(call_id, _call_path(fn)) for call_id, fn in calls if fn.get("name") == "read_file"]
 
 
 def _call_path(function: dict[str, Any]) -> str:

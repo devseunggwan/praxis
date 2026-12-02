@@ -6,6 +6,7 @@ so the real argv, record path and validator call are what is exercised.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -103,14 +104,35 @@ def _reviewer_says(env, envelope_text: str, rc: int = 0) -> None:
     (env["state"] / "hermes_rc").write_text(str(rc))
 
 
-def _reviewer_read(env, *paths: str) -> None:
+_OK = json.dumps({"content": "1|x", "total_lines": 1})
+
+
+def _db(env) -> sqlite3.Connection:
+    """The reviewer profile's state.db with the columns and tables the read check queries."""
     env["db"].parent.mkdir(parents=True, exist_ok=True)
-    calls = [{"type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": p})}}
-             for p in paths]
-    with sqlite3.connect(env["db"]) as con:
-        con.execute("create table if not exists messages (session_id text, tool_calls text)")
-        con.execute("insert into messages values (?, ?)", (SESSION, json.dumps(calls)))
-        con.execute("insert into messages values (?, ?)", ("other-session", "not json"))
+    con = sqlite3.connect(env["db"])
+    con.execute("create table if not exists sessions (id text primary key, parent_session_id text)")
+    con.execute("create table if not exists messages (session_id text, role text, tool_call_id text,"
+                " tool_calls text, content text)")
+    return con
+
+
+def _store_calls(env, session: str, calls: list[dict[str, object]], results: dict[str, str],
+                 parent: str | None = None) -> None:
+    with contextlib.closing(_db(env)) as con, con:
+        con.execute("insert or replace into sessions values (?, ?)", (session, parent))
+        con.execute("insert into messages values (?, 'assistant', null, ?, null)", (session, json.dumps(calls)))
+        for call_id, content in results.items():
+            con.execute("insert into messages values (?, 'tool', ?, null, ?)", (session, call_id, content))
+
+
+def _reviewer_read(env, *paths: str, session: str = SESSION, parent: str | None = None,
+                   result: str = _OK) -> None:
+    calls: list[dict[str, object]] = [
+        {"id": f"{session}:{p}", "type": "function",
+         "function": {"name": "read_file", "arguments": json.dumps({"path": p})}} for p in paths]
+    _store_calls(env, session, calls, {str(c["id"]): result for c in calls}, parent)
+    _store_calls(env, "other-session", [], {})
 
 
 def _recorder(env, *args: str) -> subprocess.CompletedProcess[str]:
@@ -254,17 +276,42 @@ def test_empty_envelope_from_a_reviewer_that_read_everything_is_recorded(env):
 
 def test_read_file_arguments_stored_as_an_object_still_count(env):
     _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
-    env["db"].parent.mkdir(parents=True, exist_ok=True)
-    calls = [
-        {"function": {"name": "read_file", "arguments": "not json"}},
-        {"function": {"name": "read_file", "arguments": {"path": _diff_path(env)}}},
-        {"function": {"name": "read_file", "arguments": json.dumps({"path": str(env["repo"] / "x.py")})}},
+    calls: list[dict[str, object]] = [
+        {"id": "c0", "function": {"name": "read_file", "arguments": "not json"}},
+        {"id": "c1", "function": {"name": "read_file", "arguments": {"path": _diff_path(env)}}},
+        {"id": "c2", "function": {"name": "read_file", "arguments": json.dumps({"path": str(env["repo"] / "x.py")})}},
     ]
-    with sqlite3.connect(env["db"]) as con:
-        con.execute("create table messages (session_id text, tool_calls text)")
-        con.execute("insert into messages values (?, ?)", (SESSION, json.dumps(calls)))
+    _store_calls(env, SESSION, calls, {"c0": _OK, "c1": _OK, "c2": _OK})
     result = _run(env)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("failure", [json.dumps({"error": "Permission denied"}), json.dumps({"success": False})])
+def test_a_failed_read_does_not_count(env, failure):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env))
+    _reviewer_read(env, str(env["repo"] / "x.py"), session=SESSION, result=failure)
+    result = _run(env)
+    assert result.returncode == 1
+    assert "never opened: " + os.path.join(os.path.realpath(env["repo"]), "x.py") in result.stderr
+
+
+def test_reads_before_a_context_compression_count(env):
+    # Hermes continues a compressed session under a new id whose parent is the earlier segment
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env), session="segment-1")
+    _reviewer_read(env, str(env["repo"] / "x.py"), session=SESSION, parent="segment-1")
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+
+
+def test_path_containing_space_b_slash_is_kept_whole(env):
+    diff = "diff --git a/dir b/x.py b/dir b/x.py\n--- a/dir b/x.py\n+++ b/dir b/x.py\n@@ -0,0 +1 @@\n+y = 1\n"
+    (env["state"] / "diff").write_text(diff)
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    assert _run(env).returncode == 0
+    repo = os.path.realpath(env["repo"])
+    assert f"1. {repo}/dir b/x.py (diff lines 1-5)" in (env["state"] / "prompt").read_text()
 
 
 def test_head_that_moves_during_the_review_is_not_recorded(env):
