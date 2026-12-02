@@ -150,28 +150,45 @@ class _ChangedFile(NamedTuple):
 
 
 def _code_files(diff: str) -> list[_ChangedFile]:
-    """Changed files the reviewer must read in full: not deleted, not docs or data."""
-    files: list[_ChangedFile] = []
-    path, first, deleted = None, 0, False
+    """Changed files the reviewer must read in full: not deleted, not binary, not docs or data."""
     lines = diff.splitlines()
-    for number, line in enumerate([*lines, "diff --git END"], 1):
-        if not line.startswith("diff --git "):
-            deleted = deleted or line.startswith("deleted file mode")
-            continue
-        if path and not deleted and not path.lower().endswith(_NON_CODE):
-            files.append(_ChangedFile(path, first, number - 1))
-        path, first, deleted = _header_path(line), number, False
+    starts = [n for n, line in enumerate(lines) if line.startswith("diff --git ")]
+    files: list[_ChangedFile] = []
+    for first, end in zip(starts, [*starts[1:], len(lines)]):
+        path = _section_path(lines[first:end])
+        if path and not path.lower().endswith(_NON_CODE):
+            files.append(_ChangedFile(path, first + 1, end))
     return files
 
 
-def _header_path(header: str) -> str:
-    """The b-side path of a `diff --git` header, decoding git's C-quoted form ("b/tab\\there")."""
-    start = header.rfind(' "b/')
-    if not header.endswith('"') or start < 0:
-        return _unquoted_header_path(header[len("diff --git "):])
+def _section_path(section: list[str]) -> str | None:
+    """The readable file one file's diff leaves behind, or None when it is deleted or binary."""
+    path = _header_path(section[0])
+    for line in section[1:]:
+        if line.startswith("@@"):  # extended headers end at the first hunk
+            break
+        if line.startswith(("deleted file mode", "Binary files ", "GIT binary patch")):
+            return None
+        if line.startswith(("rename to ", "copy to ")):
+            path = _git_path(line.split(" to ", 1)[1])
+    return path
+
+
+def _git_path(token: str) -> str:
+    """A path as git prints it, decoding the C-quoted form ("tab\\there", octal UTF-8 bytes)."""
+    if len(token) < 2 or not (token.startswith('"') and token.endswith('"')):
+        return token
     # unicode_escape reads raw bytes as latin-1, so octal escapes and raw UTF-8 both come back as bytes
-    quoted = header[start + 4:-1]
-    return quoted.encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
+    return token[1:-1].encode("utf-8").decode("unicode_escape").encode("latin-1").decode("utf-8")
+
+
+def _header_path(header: str) -> str:
+    """The b-side path of a `diff --git` header."""
+    rest = header[len("diff --git "):]
+    start = rest.rfind(' "b/')
+    if rest.endswith('"') and start >= 0:
+        return _git_path(rest[start + 1:])[2:]
+    return _unquoted_header_path(rest)
 
 
 def _unquoted_header_path(rest: str) -> str:
@@ -179,7 +196,7 @@ def _unquoted_header_path(rest: str) -> str:
     middle = len(rest) // 2
     if len(rest) % 2 and rest[middle] == " " and rest[2:middle] == rest[middle + 3:]:
         return rest[middle + 3:]
-    return rest.rsplit(" b/", 1)[-1]  # a rename: the sides differ, take the last separator
+    return rest.rsplit(" b/", 1)[-1]  # sides differ (a rename): `rename to` overrides this guess
 
 
 def _require_clean_head(repo: str, head: str) -> None:
@@ -257,11 +274,11 @@ def _read_paths(db: Path, session_id: str) -> set[str]:
         marks = ",".join("?" * len(sessions))
         calls = con.execute(f"select tool_calls from messages where session_id in ({marks}) and tool_calls is not null",
                             sessions).fetchall()
-        failed = {call_id for call_id, content in con.execute(
+        succeeded = {call_id for call_id, content in con.execute(
             f"select tool_call_id, content from messages where session_id in ({marks}) and role = 'tool'", sessions)
-            if _is_error_result(content)}
+            if call_id and not _is_error_result(content)}
     return {os.path.realpath(os.path.expanduser(path)) for (raw,) in calls
-            for call_id, path in _read_file_calls(raw) if path and call_id not in failed}
+            for call_id, path in _read_file_calls(raw) if path and call_id in succeeded}
 
 
 def _lineage(con: sqlite3.Connection, session_id: str) -> list[str]:

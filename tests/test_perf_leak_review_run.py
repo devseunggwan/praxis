@@ -286,11 +286,16 @@ def test_read_file_arguments_stored_as_an_object_still_count(env):
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("failure", [json.dumps({"error": "Permission denied"}), json.dumps({"success": False})])
+@pytest.mark.parametrize("failure", [json.dumps({"error": "Permission denied"}), json.dumps({"success": False}), None])
 def test_a_failed_read_does_not_count(env, failure):
     _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
     _reviewer_read(env, _diff_path(env))
-    _reviewer_read(env, str(env["repo"] / "x.py"), session=SESSION, result=failure)
+    if failure is None:  # the call was stored but its result never was
+        call: dict[str, object] = {"id": "orphan", "function": {
+            "name": "read_file", "arguments": json.dumps({"path": str(env["repo"] / "x.py")})}}
+        _store_calls(env, SESSION, [call], {})
+    else:
+        _reviewer_read(env, str(env["repo"] / "x.py"), session=SESSION, result=failure)
     result = _run(env)
     assert result.returncode == 1
     assert "never opened: " + os.path.join(os.path.realpath(env["repo"]), "x.py") in result.stderr
@@ -312,6 +317,20 @@ def test_path_containing_space_b_slash_is_kept_whole(env):
     assert _run(env).returncode == 0
     repo = os.path.realpath(env["repo"])
     assert f"1. {repo}/dir b/x.py (diff lines 1-5)" in (env["state"] / "prompt").read_text()
+
+
+def test_rename_target_and_binary_files_are_read_from_the_extended_header(env):
+    diff = ("diff --git a/old.py b/dir b/new.py\nsimilarity index 90%\nrename from old.py\nrename to dir b/new.py\n"
+            "@@ -1 +1 @@\n-x\n+y\n"
+            "diff --git a/logo.webp b/logo.webp\nnew file mode 100644\nBinary files /dev/null and b/logo.webp differ\n"
+            "diff --git a/font.woff2 b/font.woff2\nindex 1..2 100644\nGIT binary patch\nliteral 3\nabc\n")
+    (env["state"] / "diff").write_text(diff)
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    assert _run(env).returncode == 0
+    required = (env["state"] / "prompt").read_text().split("REQUIRED reading")[1]
+    repo = os.path.realpath(env["repo"])
+    assert f"1. {repo}/dir b/new.py (diff lines 1-7)" in required
+    assert "logo.webp" not in required and "font.woff2" not in required
 
 
 def test_head_that_moves_during_the_review_is_not_recorded(env):
