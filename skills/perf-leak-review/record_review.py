@@ -11,20 +11,31 @@
       record the merge-gate `perfleak` check looks up; print one
       verification-anchor row.
 
+  record_review.py run --pr <PR URL> --repo <checkout> [--profile <name>] [--timeout <s>]
+      `prepare`, then run the reviewer as a Hermes one-shot session
+      (`hermes -p <profile> chat -Q --oneshot --query-file <prompt>`) over the
+      checkout, which must be clean at the PR head; take the one envelope from
+      its stdout; for an empty envelope, confirm from the reviewer profile's
+      state.db that it read the diff and every changed code file; then
+      `commit`. The record is the one `commit` writes.
+
 The record says the review ran on this head. Its findings are candidates and
 the gate never reads them as a verdict.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any, NamedTuple
 
 _SKILL_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SKILL_DIR.parent.parent / "hooks" / "_lib"))
@@ -33,6 +44,11 @@ from _perf_leak_record import parse_pr_url, record_dir, record_path  # type: ign
 _VALIDATOR = _SKILL_DIR / "validate_findings.py"
 _FENCE = re.compile(r"^\s*```(?:json)?\s*\n(?P<body>.*?)\n\s*```\s*$", re.S)
 _CLASSES = ("C1", "C2", "C3", "C4", "C5", "C6")
+_BRIEF = _SKILL_DIR / "references" / "reviewer-brief.md"
+# Changed files a perf/leak reviewer has nothing to read in
+_NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg", ".png", ".jpg", ".gif", ".snap")
+_SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
+_ENVELOPE_START = re.compile(r"^[ \t]*\{", re.M)
 
 
 class RecordError(Exception):
@@ -77,12 +93,18 @@ def _publish(path: str, text: str) -> None:
             os.unlink(tmp)
 
 
-def prepare(pr: str) -> str:
+def _prepare(pr: str) -> tuple[str, str, str, str]:
+    """(canonical url, head, diff path, diff) after writing the diff and its pending marker."""
     url, head, diff = _live(pr)
     _, diff_path, pending_path = _paths(url, head)
     os.makedirs(record_dir(), exist_ok=True)
     _publish(diff_path, diff)
     _publish(pending_path, json.dumps({"url": url, "head": head, "diff_sha256": _sha256(diff)}))
+    return url, head, diff_path, diff
+
+
+def prepare(pr: str) -> str:
+    _, head, diff_path, _ = _prepare(pr)
     return f"head {head}\ndiff {diff_path}\n"
 
 
@@ -120,6 +142,142 @@ def commit(pr: str, envelope_path: str) -> str:
     return f"record {record}\n{_row(head, envelope)}\n"
 
 
+class _ChangedFile(NamedTuple):
+    path: str
+    first_line: int
+    last_line: int
+
+
+def _code_files(diff: str) -> list[_ChangedFile]:
+    """Changed files the reviewer must read in full: not deleted, not docs or data."""
+    files: list[_ChangedFile] = []
+    path, first, deleted = None, 0, False
+    lines = diff.splitlines()
+    for number, line in enumerate([*lines, "diff --git END"], 1):
+        if not line.startswith("diff --git "):
+            deleted = deleted or line.startswith("deleted file mode")
+            continue
+        if path and not deleted and not path.lower().endswith(_NON_CODE):
+            files.append(_ChangedFile(path, first, number - 1))
+        path, first, deleted = line.rsplit(" b/", 1)[-1], number, False
+    return files
+
+
+def _require_clean_head(repo: str, head: str) -> None:
+    """The reviewer reads the working tree, so it must be the PR head and nothing else."""
+    if _git(repo, ["rev-parse", "HEAD"]).strip() != head:
+        raise RecordError(f"{repo} is not checked out at the PR head {head[:7]}")
+    if _git(repo, ["status", "--porcelain", "--untracked-files=no"]).strip():
+        raise RecordError(f"{repo} has uncommitted changes; the reviewer would read them instead of the PR head")
+
+
+def _git(repo: str, args: list[str]) -> str:
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RecordError(f"git {' '.join(args[:2])} failed in {repo}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def _prompt(diff_path: str, diff: str, repo: str, files: list[_ChangedFile]) -> str:
+    required = "\n".join(f"{n}. {os.path.join(repo, f.path)} (diff lines {f.first_line}-{f.last_line})"
+                         for n, f in enumerate(files, 1)) or "(none: the diff changes no code file)"
+    return (f"Read the brief at {_BRIEF} and follow it exactly: read-only, read and search tools only.\n\n"
+            f"--diff {diff_path}\n--repo {repo}\n\n"
+            f"The diff has {len(diff.splitlines())} lines. Page it with offsets to its last line.\n\n"
+            f"REQUIRED reading (read_file each, full file):\n{required}\n\n"
+            "Return only the JSON envelope the brief specifies, with no prose or fence around it.\n")
+
+
+def _run_reviewer(profile: str, prompt_path: str, timeout: int) -> tuple[str, str]:
+    """(stdout, stderr) of the one-shot reviewer; `-Q` prints `session_id: <id>` on stderr."""
+    argv = ["hermes", "-p", profile, "chat", "-Q", "--oneshot", "--query-file", prompt_path]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RecordError(f"the reviewer did not finish within {timeout}s") from exc
+    if result.returncode != 0:
+        raise RecordError(f"the reviewer exited {result.returncode}: {result.stderr.strip()[-500:]}")
+    return result.stdout, result.stderr
+
+
+def _extract_envelope(out: str) -> dict[str, Any]:
+    """The one JSON object with a `findings` key in the reviewer's stdout (bare or fenced)."""
+    decoder = json.JSONDecoder()
+    found = []
+    for match in _ENVELOPE_START.finditer(out):
+        try:
+            value, _ = decoder.raw_decode(out, match.end() - 1)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and "findings" in value:
+            found.append(value)
+    if len(found) != 1:
+        raise RecordError(f"expected exactly one envelope in the reviewer output, found {len(found)}")
+    return found[0]
+
+
+def _state_db(profile: str) -> Path:
+    home = os.environ.get("HERMES_HOME")
+    root = Path(home) if home else Path.home() / ".hermes"
+    if root.parent.name == "profiles":  # a profile's own HERMES_HOME
+        root = root.parent.parent
+    return root / "state.db" if profile == "default" else root / "profiles" / profile / "state.db"
+
+
+def _read_paths(db: Path, session_id: str) -> set[str]:
+    """Real paths the session opened with read_file, from its state.db (read-only)."""
+    uri = f"file:{db}?mode=ro"
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as con:
+        rows = con.execute("select tool_calls from messages where session_id = ? and tool_calls is not null",
+                           (session_id,)).fetchall()
+    return {os.path.realpath(os.path.expanduser(path)) for (raw,) in rows for path in _read_file_args(raw) if path}
+
+
+def _read_file_args(raw: str) -> list[str]:
+    """The `path` of each read_file call in one tool_calls cell; [] when the cell is not that shape."""
+    try:
+        calls = [call.get("function") or {} for call in json.loads(raw)]
+        return [json.loads(fn.get("arguments") or "{}").get("path") or ""
+                for fn in calls if fn.get("name") == "read_file"]
+    except (ValueError, TypeError, AttributeError):
+        return []
+
+
+def _require_coverage(session_log: str, profile: str, required: list[str], out_path: str) -> None:
+    """An empty envelope counts only when the reviewer opened the diff and every changed code file."""
+    session = _SESSION_ID.findall(session_log)
+    db = _state_db(profile)
+    if not session or not db.is_file():
+        raise RecordError(f"empty envelope, and its reads cannot be checked (session id or {db} missing); "
+                          f"reviewer output: {out_path}")
+    try:
+        read = _read_paths(db, session[-1])
+    except sqlite3.Error as exc:
+        raise RecordError(f"empty envelope, and {db} could not be read: {exc}") from exc
+    missing = [p for p in required if os.path.realpath(p) not in read]
+    if missing:
+        raise RecordError("empty envelope from a reviewer that never opened: " + ", ".join(missing)
+                          + f"; run again, or review by hand and use `commit`. Reviewer output: {out_path}")
+
+
+def run(pr: str, repo: str, profile: str, timeout: int) -> str:
+    repo = os.path.realpath(repo)
+    url, head, diff_path, diff = _prepare(pr)
+    _require_clean_head(repo, head)
+    files = _code_files(diff)
+    stem = diff_path[: -len(".diff")]
+    prompt_path, out_path, envelope_path = (f"{stem}.prompt.txt", f"{stem}.reviewer.out", f"{stem}.envelope.json")
+    _publish(prompt_path, _prompt(diff_path, diff, repo, files))
+    out, err = _run_reviewer(profile, prompt_path, timeout)
+    _publish(out_path, out + "\n--- stderr ---\n" + err)
+    envelope = _extract_envelope(out)
+    if not envelope.get("findings"):
+        _require_coverage(out + "\n" + err, profile, [diff_path, *(os.path.join(repo, f.path) for f in files)],
+                          out_path)
+    _publish(envelope_path, json.dumps(envelope))
+    return commit(url, envelope_path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="step", required=True)
@@ -128,12 +286,22 @@ def main(argv: list[str] | None = None) -> int:
     p_commit = sub.add_parser("commit")
     p_commit.add_argument("--pr", required=True)
     p_commit.add_argument("--envelope", required=True)
+    p_run = sub.add_parser("run")
+    p_run.add_argument("--pr", required=True)
+    p_run.add_argument("--repo", required=True, help="clean checkout at the PR head; the reviewer reads it")
+    p_run.add_argument("--profile", default="reviewer", help="Hermes profile the one-shot reviewer runs in")
+    p_run.add_argument("--timeout", type=int, default=1800, help="seconds to wait for the reviewer")
     args = parser.parse_args(argv)
     if parse_pr_url(args.pr) is None:
         print(f"record_review: --pr must be a PR URL (https://<host>/<owner>/<repo>/pull/<N>): {args.pr}", file=sys.stderr)
         return 1
     try:
-        out = prepare(args.pr) if args.step == "prepare" else commit(args.pr, args.envelope)
+        if args.step == "prepare":
+            out = prepare(args.pr)
+        elif args.step == "commit":
+            out = commit(args.pr, args.envelope)
+        else:
+            out = run(args.pr, args.repo, args.profile, args.timeout)
     except (RecordError, OSError, ValueError) as exc:
         print(f"record_review: {exc}", file=sys.stderr)
         return 1

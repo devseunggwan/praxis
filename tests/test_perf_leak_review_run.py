@@ -1,0 +1,246 @@
+"""`record_review.py run`: prepare, one-shot reviewer, commit in one call (issue #1679).
+
+The recorder runs as a subprocess against a fake `gh` and a fake `hermes` on
+PATH, and the record it writes is read back by the merge-gate `perfleak` check,
+so the real argv, record path and validator call are what is exercised.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RECORDER = REPO_ROOT / "skills" / "perf-leak-review" / "record_review.py"
+GATE = REPO_ROOT / "hooks" / "preflight-gate" / "merge-gate" / "perfleak.py"
+
+URL = "https://github.com/acme/widgets/pull/7"
+MERGE = "gh pr merge 7 --repo acme/widgets --squash"
+SESSION = "local-0123abcd"
+DIFF = (
+    "diff --git a/x.py b/x.py\n"
+    "--- a/x.py\n+++ b/x.py\n"
+    "@@ -1 +1,3 @@\n+for i in items:\n+    fetch(i)\n"
+    "diff --git a/gone.py b/gone.py\n"
+    "deleted file mode 100644\n"
+    "--- a/gone.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x = 1\n"
+    "diff --git a/README.md b/README.md\n"
+    "--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-a\n+b\n"
+)
+FINDING = {"class": "C1", "file": "x.py", "line": 2, "evidence": "fetch(i)", "confidence": "med", "grade": "candidate"}
+
+FAKE_GH = """#!/usr/bin/env bash
+state="$FAKE_STATE"
+case "$1 $2" in
+  "pr view") echo "$(cat "$state/url") $(cat "$state/head")" ;;
+  "pr diff") cat "$state/diff" ;;
+  *) exit 1 ;;
+esac
+"""
+
+FAKE_HERMES = """#!/usr/bin/env bash
+state="$FAKE_STATE"
+printf '%s\\n' "$@" > "$state/hermes_argv"
+while [ $# -gt 0 ]; do [ "$1" = --query-file ] && cp "$2" "$state/prompt"; shift; done
+cat "$state/hermes_out"
+cat "$state/hermes_err" >&2
+exit "$(cat "$state/hermes_rc" 2>/dev/null || echo 0)"
+"""
+
+
+def _script(path: Path, body: str) -> None:
+    path.write_text(body)
+    path.chmod(0o755)
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture
+def env(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _script(bin_dir / "gh", FAKE_GH)
+    _script(bin_dir / "hermes", FAKE_HERMES)
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "x.py").write_text("for i in items:\n    fetch(i)\n")
+    _git(repo, "add", "x.py")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "url").write_text(URL)
+    (state / "head").write_text(head)
+    (state / "diff").write_text(DIFF)
+    hermes_root = tmp_path / "hermes"
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("PRAXIS_", "GH_", "HERMES_"))}
+    base.update({
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_STATE": str(state),
+        "PRAXIS_HOME": str(tmp_path / "praxis"),
+        "PRAXIS_FIRE_TELEMETRY_DISABLE": "1",
+        "PRAXIS_MERGE_PERF_LEAK_REVIEW": "1",
+        # the caller runs inside another profile; the reviewer profile is its sibling
+        "HERMES_HOME": str(hermes_root / "profiles" / "implementer"),
+    })
+    return {"env": base, "state": state, "repo": repo, "head": head, "tmp": tmp_path,
+            "db": hermes_root / "profiles" / "reviewer" / "state.db"}
+
+
+def _reviewer_says(env, envelope_text: str, rc: int = 0) -> None:
+    (env["state"] / "hermes_out").write_text(f"{envelope_text}\n")
+    (env["state"] / "hermes_err").write_text(f"\nsession_id: {SESSION}\n")  # `-Q` prints it on stderr
+    (env["state"] / "hermes_rc").write_text(str(rc))
+
+
+def _reviewer_read(env, *paths: str) -> None:
+    env["db"].parent.mkdir(parents=True, exist_ok=True)
+    calls = [{"type": "function", "function": {"name": "read_file", "arguments": json.dumps({"path": p})}}
+             for p in paths]
+    with sqlite3.connect(env["db"]) as con:
+        con.execute("create table if not exists messages (session_id text, tool_calls text)")
+        con.execute("insert into messages values (?, ?)", (SESSION, json.dumps(calls)))
+        con.execute("insert into messages values (?, ?)", ("other-session", "not json"))
+
+
+def _recorder(env, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(RECORDER), *args], capture_output=True, text=True,
+                          env=env["env"], check=False)
+
+
+def _run(env, *extra: str) -> subprocess.CompletedProcess[str]:
+    return _recorder(env, "run", "--pr", URL, "--repo", str(env["repo"]), *extra)
+
+
+def _gate(env) -> int:
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": MERGE},
+               "session_id": "s1", "cwd": str(env["tmp"])}
+    return subprocess.run([sys.executable, str(GATE)], input=json.dumps(payload), capture_output=True,
+                          text=True, env=env["env"], check=False).returncode
+
+
+def _record_file(env) -> Path:
+    directory = env["tmp"] / "praxis" / "state" / "perf-leak-review"
+    return directory / f"github.com__acme__widgets__7__{env['head']}.json"
+
+
+def _diff_path(env) -> str:
+    return str(_record_file(env).with_suffix(".diff"))
+
+
+def test_run_writes_the_record_the_merge_gate_accepts(env):
+    _reviewer_says(env, json.dumps({"repo_root": str(env["repo"]), "findings": [FINDING]}))
+    assert _gate(env) == 2
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert "| P | perf-leak-review on `" + env["head"][:7] + "`: 1 candidate(s) (C1:1" in result.stdout
+    assert _gate(env) == 0
+    record = json.loads(_record_file(env).read_text())
+    assert set(record) == {"url", "head", "diff_sha256", "recorded_at", "envelope"}
+    assert record["head"] == env["head"] and record["url"] == URL
+
+
+def test_run_record_matches_prepare_and_commit(env, tmp_path):
+    envelope = {"repo_root": str(env["repo"]), "findings": [FINDING]}
+    _reviewer_says(env, json.dumps(envelope))
+    assert _run(env).returncode == 0
+    by_run = json.loads(_record_file(env).read_text())
+    env["env"]["PRAXIS_HOME"] = str(tmp_path / "praxis-manual")
+    envelope_file = tmp_path / "envelope.json"
+    envelope_file.write_text(json.dumps(envelope))
+    assert _recorder(env, "prepare", "--pr", URL).returncode == 0
+    assert _recorder(env, "commit", "--pr", URL, "--envelope", str(envelope_file)).returncode == 0
+    manual = tmp_path / "praxis-manual" / "state" / "perf-leak-review" / _record_file(env).name
+    by_commit = json.loads(manual.read_text())
+    for record in (by_run, by_commit):
+        del record["recorded_at"]
+    assert by_run == by_commit
+
+
+def test_run_invokes_hermes_with_a_prompt_file_naming_code_files_only(env):
+    _reviewer_says(env, json.dumps({"repo_root": str(env["repo"]), "findings": [FINDING]}))
+    assert _run(env, "--profile", "audit").returncode == 0
+    argv = (env["state"] / "hermes_argv").read_text().split("\n")
+    assert argv[:6] == ["-p", "audit", "chat", "-Q", "--oneshot", "--query-file"]
+    prompt = (env["state"] / "prompt").read_text()
+    repo = os.path.realpath(env["repo"])
+    assert f"--diff {_diff_path(env)}\n--repo {repo}\n" in prompt
+    assert f"1. {repo}/x.py (diff lines 1-6)" in prompt
+    assert "gone.py" not in prompt.split("REQUIRED reading")[1]
+    assert "README.md" not in prompt
+    assert f"The diff has {len(DIFF.splitlines())} lines" in prompt
+
+
+def test_fenced_envelope_with_trailing_lines_is_accepted(env):
+    body = json.dumps({"repo_root": "/r", "findings": [FINDING]}, indent=2)
+    _reviewer_says(env, "```json\n" + body + "\n```\nsession status: done")
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert _gate(env) == 0
+
+
+@pytest.mark.parametrize("output, count", [("no json here", 0), ('{"findings": []}\n{"findings": []}', 2)])
+def test_output_without_exactly_one_envelope_is_refused(env, output, count):
+    _reviewer_says(env, output)
+    result = _run(env)
+    assert result.returncode == 1
+    assert f"found {count}" in result.stderr
+    assert not _record_file(env).exists()
+
+
+def test_reviewer_failure_is_refused(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}), rc=3)
+    result = _run(env)
+    assert result.returncode == 1
+    assert "reviewer exited 3" in result.stderr
+    assert _gate(env) == 2
+
+
+def test_checkout_off_the_head_is_refused_before_the_reviewer_runs(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    (env["state"] / "head").write_text("b" * 40)
+    result = _run(env)
+    assert result.returncode == 1
+    assert "not checked out at the PR head bbbbbbb" in result.stderr
+    assert not (env["state"] / "hermes_argv").exists()
+
+
+def test_dirty_checkout_is_refused(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    (env["repo"] / "x.py").write_text("changed\n")
+    result = _run(env)
+    assert result.returncode == 1
+    assert "uncommitted changes" in result.stderr
+
+
+def test_empty_envelope_from_a_reviewer_that_skipped_a_file_is_refused(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env))
+    result = _run(env)
+    assert result.returncode == 1
+    assert "never opened: " + os.path.join(os.path.realpath(env["repo"]), "x.py") in result.stderr
+    assert _gate(env) == 2
+
+
+def test_empty_envelope_without_a_session_db_is_refused(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    result = _run(env)
+    assert result.returncode == 1
+    assert "cannot be checked" in result.stderr
+
+
+def test_empty_envelope_from_a_reviewer_that_read_everything_is_recorded(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env), str(env["repo"] / "x.py"))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert "0 candidate(s)" in result.stdout
+    assert _gate(env) == 0

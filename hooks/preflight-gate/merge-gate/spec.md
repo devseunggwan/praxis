@@ -126,7 +126,11 @@ pending file keyed by head. `commit --pr <URL> --envelope <file>` refuses when
 the head or the diff moved since `prepare` or the envelope fails
 `validate_findings.py` (a ```` ```json ```` fence is stripped first), then
 writes the record (temp file, then `os.replace`) and prints one verification-anchor row graded `PASS(mock)`:
-a reading, not an execution.
+a reading, not an execution. `run --pr <URL> --repo <checkout>` does
+`prepare`, a Hermes one-shot reviewer over a checkout clean at the PR head, and
+`commit` in one call, and writes the same record; it refuses an empty envelope
+unless the reviewer session's `state.db` shows it opened the diff and every
+changed code file.
 
 ### Limitations
 

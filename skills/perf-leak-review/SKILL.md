@@ -18,8 +18,8 @@ allowed-tools:
   - Bash(git ls-files *)
   - Bash(git status *)
 verified-against-runtime: true
-runtime-verified-at: 2026-11-25
-runtime-verified-note: "Hermes delegate_task (2026-11-25) — 9 read-only delegations over the fixture corpus with C6 added returned schema-valid unfenced envelopes, 6/6 planted classes recalled, all three clean controls empty, every prepared tree porcelain-clean; Claude Code Agent(general-purpose) (2026-10-16) — 7 read-only delegations over the fixture corpus returned schema-valid envelopes, 5/5 planted classes recalled, both clean controls empty, every prepared tree still porcelain-clean; a third of envelopes arrived inside a ```json fence; git 2.50.1 (2026-10-16) — the repo-wide sweep's sizing reads (`git ls-files | wc -l`, `git ls-files -z <area> | xargs -0 cat | wc -l`) and its `rev-parse` / `status --porcelain` snapshot ran on a scratch repo — forcing two-file batches, `xargs wc -l | tail -1` printed one batch's count while the `-0 cat | wc -l` form printed the full 50/60 lines, a path with a space included; the inside-the-repo scratch guard rejected `<repo>/sub` (exit 1) and accepted an outside path, with the repo reached through a symlink; the sweep's AskUserQuestion not round-tripped"
+runtime-verified-at: 2026-12-02
+runtime-verified-note: "Hermes `hermes -p reviewer chat -Q --oneshot --query-file` (Hermes Agent v0.23.4, 2026-12-02) — `record_review.py run` against a live 4-file PR: the reviewer read the brief, the diff and both listed code files, printed a bare envelope on stdout and `session_id:` on stderr, and the empty-envelope read check found all four `read_file` paths in the reviewer profile's state.db; Hermes delegate_task (2026-11-25) — 9 read-only delegations over the fixture corpus with C6 added returned schema-valid unfenced envelopes, 6/6 planted classes recalled, all three clean controls empty, every prepared tree porcelain-clean; Claude Code Agent(general-purpose) (2026-10-16) — 7 read-only delegations over the fixture corpus returned schema-valid envelopes, 5/5 planted classes recalled, both clean controls empty, every prepared tree still porcelain-clean; a third of envelopes arrived inside a ```json fence; git 2.50.1 (2026-10-16) — the repo-wide sweep's sizing reads (`git ls-files | wc -l`, `git ls-files -z <area> | xargs -0 cat | wc -l`) and its `rev-parse` / `status --porcelain` snapshot ran on a scratch repo — forcing two-file batches, `xargs wc -l | tail -1` printed one batch's count while the `-0 cat | wc -l` form printed the full 50/60 lines, a path with a space included; the inside-the-repo scratch guard rejected `<repo>/sub` (exit 1) and accepted an outside path, with the repo reached through a symlink; the sweep's AskUserQuestion not round-tripped"
 ---
 
 # perf-leak-review
@@ -108,6 +108,28 @@ envelope fails the validator, and prints one verification-anchor row. Put
 that row in the anchor before the merge question and list any candidate you
 could not refute under the briefing's Open items; a candidate never blocks
 the merge. A push moves the head, so run both steps again on the new head.
+
+On Hermes, one command does all three steps when the caller cannot spend a
+`delegate_task` on the review (a headless run, or one whose result must land
+in this turn):
+
+```bash
+"${CLAUDE_SKILL_DIR}/record_review.py" run --pr <PR URL> --repo <clean checkout at the PR head> [--profile <name>]
+```
+
+It runs `prepare`, writes the reviewer prompt (brief path, `--diff`, `--repo`,
+the diff's line count, and a numbered required-reading list of the changed
+code files with their diff line ranges) next to the diff, runs
+`hermes -p <profile> chat -Q --oneshot --query-file <prompt>` (profile
+`reviewer` by default) and waits for it, takes the one envelope from its
+stdout, and runs `commit`. It refuses a checkout that is not clean at the PR
+head, a reviewer that exits non-zero, and output without exactly one
+envelope. An empty envelope is recorded only when the reviewer profile's
+`state.db` shows that session opened the diff and every listed file with
+`read_file`; otherwise it names the files it skipped. The reviewer's stdout
+and the prompt stay beside the diff (`.reviewer.out`, `.prompt.txt`), so no
+caller writes its own wrapper script or edits an older prompt for a new head.
+
 Name the repository in the merge (`--repo` or the PR URL) and run it alone, or
 pin the reviewed head with `--match-head-commit <sha>`; otherwise the gate
 cannot tell which head the merge takes and denies it.
@@ -146,7 +168,9 @@ paths and tells the child to read the brief and return only its envelope; the
 child returned a bare (unfenced) envelope that the validator accepted. When
 the call runs in the background (it returns at once and the result arrives as
 a later message), end the turn after dispatching; when it returns the result
-in the same call, continue in this turn. The
+in the same call, continue in this turn. For a merge-gate record on Hermes,
+`record_review.py run` (see *Merge gate*) runs this delegation as a
+synchronous one-shot session instead. The
 reviewer reads the working tree, so do not start anything that rewrites the
 repo's source files (a mutation matrix, a formatter) until its envelope is
 back; otherwise it may review a mutant instead of the change. On a
