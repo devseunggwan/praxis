@@ -75,6 +75,16 @@ on pristine upstream that produced the quoted output.
   uncommitted, and overwritten by the next plugin update.
 - **Confirm the vendor contract from official docs** (the API reference page
   that says the field is required) and keep the URL for the report.
+- **Batch ask ("collect what we hit with tool X and report upstream"):**
+  mine the agent session logs, but count only results shaped like a runtime
+  failure (an `Error:` line or stack trace from a run of the tool). Results
+  where an agent *read* the tool's guide or skill docs contain the same error
+  strings and can outnumber real hits, so exclude them. Sort every item into
+  (a) tool defect, (b) our usage or harness (usually most; name the file to
+  fix, do not report), (c) undecidable. Run Steps 2–7 only for (a).
+- **Read the tool's own subcommand help before calling a behavior a bug.** It
+  may already offer the missing behavior in another mode or flag; then the
+  report becomes "the default mode lacks what mode Y does", with both runs.
 
 Done when: the defect is attributed to upstream code with a fresh-process
 positive and negative run, and the vendor contract is cited by URL — or it is
