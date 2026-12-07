@@ -22,7 +22,7 @@ Grep for the current last class and the spelled-out count to find them, for
 example with C6 last:
 
 ```bash
-git grep -nE 'C1\.\.C6|"C6"|C6:' -- skills tests AGENTS.md docs
+git grep -nE 'C1\.\.C6|"C6"|C6:' -- skills/perf-leak-review tests/fixtures/perf-leak-review 'tests/test_perf_leak_review_*' tests/hooks/preflight-gate AGENTS.md docs
 git grep -niw six -- skills/perf-leak-review AGENTS.md docs/skills.md
 ```
 
