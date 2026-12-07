@@ -38,7 +38,6 @@ so volume of evidence is not a proxy for having checked.
 | `external-write-falsify-check` Check 1 | hypothesis hedging present | body had zero hedging tokens — **passed by construction** |
 | `external-write-falsify-check` Check 5 | first-person completion claim | not a completion claim — no match |
 | `source-citation-probe-gate` | was the CITED file read? | it was read, and read correctly — **cleared** |
-| `exclusion-probe-gate` | exclusion directive in `Write`/`Edit` | surface mismatch |
 | `proposal-premise-gate` | prose proposal at `Stop` | surface mismatch (this was a tool call) |
 
 `source-citation-probe-gate` is the near miss worth stating precisely. It

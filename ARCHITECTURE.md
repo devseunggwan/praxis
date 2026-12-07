@@ -233,7 +233,7 @@ python3 process.
   `(PreToolUse, Edit|Write)`, `(PreToolUse, Edit|NotebookEdit|Write)`, and
   `(PreToolUse, Bash|Edit|Write)` (secret-print-redaction-advisory,
   block-personal-asset-leak, external-api-literal-trigger), since #1239
-  `(PostToolUse, Bash)` (anchor-comment-gate, push-remote-ref-verify,
+  `(PostToolUse, Bash)` (anchor-comment-gate,
   pr-thread-resolve-advisory, bypass-telemetry), and since #1281 `(Stop)` —
   the matcher-less group of the twelve stdin-only Stop gates, declared as
   `{"event": "Stop"}` and rendered with the `-` matcher sentinel;

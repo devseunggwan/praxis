@@ -1,8 +1,9 @@
 """Resolve which remote branch a `git push` command actually targets.
 
 Extracted from `advisory-nudge/push-remote-ref-verify` (issue #1039) so that a
-second PostToolUse(Bash) hook can reuse the same parser instead of copying it.
-Both callers need the identical answer to one question — *after this push, which
+second PostToolUse(Bash) hook could reuse the same parser instead of copying it;
+`pr-thread-resolve-advisory` is its one caller since #1685 removed the first.
+The caller needs the answer to one question — *after this push, which
 remote branch is supposed to have moved?* — and the hard part is entirely in the
 argv walk: `git -C <dir>`, `-c k=v`, `--force-with-lease=<v>`, value-taking flags
 (`-o`, `--repo`, ...), `local:remote` refspecs, bare pushes that resolve through

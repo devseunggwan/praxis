@@ -1,6 +1,7 @@
 """Contract + single-source tests for `hooks/_lib/_path_scope.py` (#1362).
 
-Two hooks — `protected-paths-guard` and `settings-path-advisory` — each wrote
+Two hooks — `protected-paths-guard` and `settings-path-advisory` (removed in
+#1685) — each wrote
 their own "is this path scratch?" test, and both got the same two cases wrong:
 a relative `tmp/x` was treated as `/tmp/x`, and `/tmp/../repo/x` kept the
 exemption because `..` was never collapsed. The rule now lives here once.
@@ -9,8 +10,8 @@ This suite locks three things:
 
   1. **Contract** — absolute-prefix and fragment membership, including the two
      defects above and the traversal case for fragments.
-  2. **Single source** — both hooks import the SAME function objects, so the
-     two copies cannot drift apart again.
+  2. **Single source** — the hook imports the SAME function objects, so no
+     private copy can drift from this one again.
   3. **Purely lexical** — the verdict never depends on what exists on disk,
      which is what lets a PreToolUse hook judge a path before it is written.
 
@@ -167,10 +168,8 @@ def _load_hook(role: str, name: str):
     return mod
 
 
-def test_both_hooks_share_the_same_function_objects():
-    """The point of the module: the two copies can no longer drift."""
+def test_the_hook_uses_the_shared_function_objects():
+    """The point of the module: no hook keeps its own copy."""
     guard = _load_hook("advisory-nudge", "protected-paths-guard")
-    settings = _load_hook("advisory-nudge", "settings-path-advisory")
     assert guard.under_absolute_prefix is P.under_absolute_prefix
-    assert settings.under_absolute_prefix is P.under_absolute_prefix
     assert guard.contains_fragment is P.contains_fragment

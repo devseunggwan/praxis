@@ -19,13 +19,11 @@ mistaken prune cannot be diffed back.
 
 ## Snapshot-recorded decision (transcript tail vs state file)
 
-Chosen: **session-scoped state file**, keyed by `session_id` — the same
-primitive `session-intent` already uses (`hooks/preflight-gate/
-session-intent/impl.py`), not a transcript-tail scan. A transcript-tail scan
+Chosen: **session-scoped state file**, keyed by `session_id`, not a
+transcript-tail scan. A transcript-tail scan
 would need to re-parse the full session's tool-call history on every Bash
 invocation (unbounded cost, growing with session length) and has no stable
-API in the hook payload; the state file is O(1) per call and mirrors the
-established repo convention (session-intent).
+API in the hook payload; the state file is O(1) per call.
 
 ## Detection
 
@@ -138,7 +136,7 @@ def _worktree_prune_dry_run(argv: list[str]) -> bool | None:
 
 
 # ---------------------------------------------------------------------------
-# State file IO — mirrors session-intent's atomic-write / fail-open pattern.
+# State file IO — atomic write, fail-open.
 # ---------------------------------------------------------------------------
 
 def _extract_session_id(payload: dict) -> str | None:

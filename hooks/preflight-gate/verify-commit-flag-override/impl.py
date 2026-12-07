@@ -12,7 +12,7 @@ without the operator having verified the environment first:
   - `-c commit.template=...`       (override commit template)
 
 Uses shlex tokenization (same approach as block-gh-state-all.py and
-gh-flag-verify.py) so that pattern references inside quoted strings,
+cli-flag-incompat-advisory/gh_flags.py) so that pattern references inside quoted strings,
 heredoc bodies, command substitutions, or echo arguments are not
 mistakenly blocked. This is the principal motivation for porting the
 hook into praxis: the project-local predecessor regex-matched the bare

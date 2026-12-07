@@ -498,7 +498,7 @@ def main() -> int:
     # Strict only on the documented `=1` value (spec mode table + advisory text
     # both contract `PRAXIS_MERGE_MENU_REVIEW_STRICT=1`). `.strip() == "1"`
     # matches the dominant codebase convention (destructive-bash-guard,
-    # protected-paths-guard, push-remote-ref-verify, path-probe-gate) and avoids
+    # protected-paths-guard, path-probe-gate) and avoids
     # the broader `not in (...)` form that would treat a disable-intent value
     # like `=no` as strict — contradicting the documented contract.
     strict_set = os.environ.get("PRAXIS_MERGE_MENU_REVIEW_STRICT", "").strip() == "1"

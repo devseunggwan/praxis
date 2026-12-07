@@ -32,8 +32,7 @@ Design:
   • **Mutating-command enum** — the pipeline must contain a git
     subcommand from {commit, push, merge, rebase, cherry-pick, revert}
     or a mutating `gh <object> <verb>` (mirrors `side-effect-scan`'s
-    git-commit / git-push / gh-merge categories and `session-intent`'s
-    `GH_MUTATING_VERBS`) in any non-last segment.
+    git-commit / git-push / gh-merge categories) in any non-last segment.
   • **Truncating-sink scoped** — the pipeline's LAST segment must be
     `tail`, `head`, or `grep` — the three sinks named in issue #788 and
     observed in both generations. A pipe ending in something else (e.g.
@@ -99,7 +98,7 @@ from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Mutating-command enum (mirrors side-effect-scan's git-commit / git-push /
-# gh-merge categories and session-intent's GH_MUTATING_VERBS)
+# gh-merge categories)
 # ---------------------------------------------------------------------------
 
 _GIT_MUTATING_SUB = frozenset({"commit", "push", "merge", "rebase", "cherry-pick", "revert"})
@@ -121,9 +120,8 @@ _GH_MUTATING_VERBS: dict[str, frozenset[str]] = {
     "workflow": frozenset({"run"}),
 }
 
-# gh api method flags that signal mutation when present. Mirrors
-# session-intent's GH_API_MUTATING_METHODS — `gh api` bypasses the
-# object/verb enum entirely, so a mutating REST call needs its own check.
+# gh api method flags that signal mutation when present — `gh api` bypasses
+# the object/verb enum entirely, so a mutating REST call needs its own check.
 _GH_API_MUTATING_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
 
 # The three truncating sinks named in issue #788 (both observed generations
@@ -277,8 +275,7 @@ def _gh_api_mutating_method(argv: list[str]) -> str | None:
     None. `gh api ... -X POST 2>&1 | tail -3` masks a failed REST mutation
     exactly like `gh pr merge`/`gh issue create` do, but `gh api` is a
     passthrough verb with no fixed object/verb pair — `_gh_object_verb`'s
-    enum never sees it. Mirrors session-intent's `is_gh_mutating()` gh-api
-    branch (`hooks/preflight-gate/session-intent/impl.py`).
+    enum never sees it.
     """
     argv = strip_prefix(argv)
     if not argv or os.path.basename(argv[0]) != "gh":

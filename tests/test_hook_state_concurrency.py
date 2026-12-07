@@ -512,10 +512,10 @@ def test_locked_writer_staging_file_is_unlinked_on_failure(
 # deleted the uuid state file the row measured. The row, its race arms, and
 # the deterministic staging / lock-ordering cases are gone with it; the
 # measurement stays on record in docs/hook-state-concurrency-measurements.md.
+# `session-intent` was the third row; the hook was removed in #1685.
 
 _Q0_ROWS = (
     "worktree-prune-snapshot-gate",
-    "session-intent",
 )
 
 _Q0_SESSION = "race-session"
@@ -547,25 +547,6 @@ def _q0_spec(row: str, tmp_path: Path) -> dict:
             "barrier_fn": "read_state",
             "lock_modes": ("unlocked", "unlocked"),
             "payloads": [payload, payload],
-        }
-    if row == "session-intent":
-        state = tmp_path / "session-intent.json"
-        return {
-            "impl": HOOKS / "preflight-gate" / row / "impl.py",
-            "env": {"PRAXIS_SESSION_INTENT_FILE": str(state)},
-            "state": state,
-            "barrier_fn": "read_state",
-            "lock_modes": ("unlocked", "unlocked"),
-            "payloads": [
-                {
-                    "session_id": _Q0_SESSION,
-                    "hookEventName": "UserPromptSubmit",
-                    "prompt": prompt,
-                }
-                # `first_prompt_snippet` carries up to 200 prompt characters
-                # into the state, so unequal prompts write unequal files.
-                for prompt in ("read the diff", "review the diff " + "x" * 150)
-            ],
         }
     raise ValueError(f"no Q0 spec for row {row!r} — add it to _q0_spec and _Q0_ROWS together")
 

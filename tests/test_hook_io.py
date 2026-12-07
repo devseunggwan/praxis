@@ -182,8 +182,9 @@ def test_emit_additional_context_leaves_stderr_untouched() -> None:
 # 2. Adoption lint
 # ---------------------------------------------------------------------------
 
-# The 13 hooks that hand-rolled a permissionDecision JSON, migrated in #470.
-# Stored as bare dir names (unique across role dirs).
+# The hooks that hand-rolled a permissionDecision JSON, migrated in #470.
+# Stored as bare dir names (unique across role dirs), or `<hook>/<check>` for
+# a check module folded into another hook.
 EXPECTED_MIGRATED = {
     "output-block-falsify-advisory",
     "path-probe-gate",
@@ -191,11 +192,10 @@ EXPECTED_MIGRATED = {
     "branch-name-check",
     "commit-title-length-check",
     "cross-boundary-preflight",
-    "gh-flag-verify",
-    "gh-json-validator",
+    # gh-flag-verify until #1685 folded it into cli-flag-incompat-advisory.
+    "cli-flag-incompat-advisory/gh_flags",
     "pre-edit-protected-branch-guard",
     "merge-gate/approval",
-    "session-intent",
     "side-effect-scan",
     "verify-commit-flag-override",
 }
@@ -211,18 +211,18 @@ _USES_HELPER_RE = re.compile(r"from _hook_io import|import _hook_io")
 
 
 def _hook_impls() -> list[Path]:
-    """Every hook impl, with merge-gate's checks standing in for its
-    `impl.py`: each check is a former hook that emits its own decision
-    (issue #1650)."""
+    """Every hook impl, plus each check module that sits beside one: a check
+    is a former hook that emits its own decision (merge-gate, issue #1650;
+    the hooks folded in #1685)."""
     impls = list(HOOKS_DIR.glob("*/*/impl.py"))
-    impls += [p for p in HOOKS_DIR.glob("preflight-gate/merge-gate/*.py") if p.name != "impl.py"]
+    impls += [p for p in HOOKS_DIR.glob("*/*/*.py") if p.name != "impl.py"]
     return sorted(impls)
 
 
 def _unit_name(impl: Path) -> str:
-    """`merge-gate/<check>` for a merge-gate check, else the hook dir name."""
-    if impl.parent.name == "merge-gate" and impl.name != "impl.py":
-        return f"merge-gate/{impl.stem}"
+    """`<hook>/<check>` for a check module, else the hook dir name."""
+    if impl.name != "impl.py":
+        return f"{impl.parent.name}/{impl.stem}"
     return impl.parent.name
 
 

@@ -88,7 +88,7 @@ _BYPASS_ENV = "PRAXIS_HOOK_BYPASS_MERGE_WORKTREE_GATE"
 
 # gh global flags that consume one additional argument. Mirrors the same
 # constant duplicated across ~11 sibling hooks in this repo (pre-merge-
-# approval-gate, external-write-falsify-check, gh-flag-verify, etc.) —
+# approval-gate, external-write-falsify-check, cli-flag-incompat-advisory/gh_flags, etc.) —
 # established repo convention keeps this local rather than extracted to
 # _lib despite the count; see those files' own comments.
 GH_GLOBAL_FLAGS_WITH_ARG = frozenset({

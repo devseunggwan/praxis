@@ -992,8 +992,8 @@ def main() -> int:
         return 0
 
     # Effective working directory for the repo-less arm. Claude Code's
-    # PreToolUse payload carries `cwd`; siblings (gh-label-verify,
-    # anchor-comment-gate, path-probe-gate) all read it with an os.getcwd()
+    # PreToolUse payload carries `cwd`; siblings (anchor-comment-gate,
+    # path-probe-gate) both read it with an os.getcwd()
     # fallback, so this hook does the same rather than assuming os.getcwd().
     effective_cwd = payload.get("cwd") or os.getcwd()
 

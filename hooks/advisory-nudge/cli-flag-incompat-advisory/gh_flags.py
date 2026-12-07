@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""PreToolUse(Bash) guard: validate gh CLI flag-subcommand compatibility.
+"""gh flag check of cli-flag-incompat-advisory: validate gh CLI flag-subcommand
+compatibility.
+
+Was the standalone `gh-flag-verify` hook until #1685 folded it into
+`cli-flag-incompat-advisory`, whose `impl.py` runs this module's `main()` on
+the claude and codex hosts. Its runtime identifiers (the `[praxis:gh-flag-verify]`
+prefix, `PRAXIS_GH_FLAG_VERIFY_REWRITE`) are unchanged.
 
 Intercepts every Bash tool call containing a `gh <subcmd> [<subsubcmd>]`
 invocation and blocks it when any supplied `--flag` or `-x` short flag is

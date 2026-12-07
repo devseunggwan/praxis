@@ -62,10 +62,11 @@ main() after parsing its own stdin payload. It still also goes through
 @fail_open's coarse recording for the same hook name — see
 `record_session_fire`'s docstring for the resulting dedup contract.
 
-STOP-LANE BLOCK RECOVERY (issue #847): the five completion-verify Stop
-hooks (completion-signal-gate, merge-gate (claim check),
-negative-existence-verdict-gate, runtime-state-claim-gate,
-readonly-verify-deferral-gate) close the coarse block-invisibility gap
+STOP-LANE BLOCK RECOVERY (issue #847): the completion-verify Stop hooks
+completion-signal-gate, merge-gate (claim check),
+negative-existence-verdict-gate and runtime-state-claim-gate (with
+readonly-verify-deferral-gate until #1685 removed it) close the coarse
+block-invisibility gap
 above by calling `record_session_fire` at their emit point with the real
 decision (block under their strict env var, else advise), then
 `suppress_coarse_duplicate()` — GATED on record_session_fire returning True —

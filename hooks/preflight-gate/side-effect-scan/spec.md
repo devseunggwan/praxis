@@ -72,9 +72,7 @@ ask.** Once the commit leaves the machine another party can already be reading
 it, and no local undo reaches what they have seen. That transition is
 `git push` — a *separate* category in the table above, held at `ask`. Because
 `side-effect-scan` carries no `hosts` key, that ask ships on every platform
-that installs hooks, and `push-remote-ref-verify`
-(`hooks/advisory-nudge/push-remote-ref-verify/spec.md`, `PostToolUse(Bash)`,
-likewise unrestricted by host) checks the far side afterwards. A mixed match
+that installs hooks. A mixed match
 keeps the ask and names every matched category (see [Response](#response)), so
 `git commit -am x && git push` was never quieted by the demotion.
 

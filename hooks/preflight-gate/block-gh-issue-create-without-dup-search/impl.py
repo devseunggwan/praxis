@@ -271,8 +271,8 @@ def _skip_subcommand_flags(argv: list[str], i: int) -> int:
 
     A separate-token value flag (`gh issue -R owner/repo create`) consumes the
     following token as its value, so it must not be mistaken for the action.
-    Symmetric with `block-child-repo-issue-create._is_gh_issue_create` — keeps
-    the two hooks' `issue [flags] create` parsing aligned (PR #523 review).
+    (PR #523 review aligned this with the `issue [flags] create` parsing of
+    `block-child-repo-issue-create`, removed in #1685.)
     """
     n = len(argv)
     while i < n and argv[i].startswith("-") and argv[i] != "--":

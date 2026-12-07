@@ -521,8 +521,6 @@ class TestScanUserRejections:
 HOOKS = REPO_ROOT / "hooks"
 
 _CONSUMERS = {
-    HOOKS / "completion-verify" / "readonly-verify-deferral-gate" / "impl.py":
-        ["load_current_turn", "extract_last_assistant_text"],
     # Registered on SubagentStop as well (#1337), so it takes the turn through
     # the payload reader that chooses between the session transcript and the
     # subagent's own rather than reading `transcript_path` itself.
@@ -575,13 +573,6 @@ _CONSUMERS = {
          "is_turn_boundary", "reduce_transcript_resumable", "stop_scan_cursor_path"],
     HOOKS / "completion-verify" / "artifact-verdict-evidence-gate" / "impl.py":
         ["load_current_turn", "extract_last_assistant_text"],
-    # The one scan that genuinely needs the whole session; it streams instead
-    # of materializing it (#1076).
-    HOOKS / "completion-verify" / "pr-report-destination-gate" / "impl.py":
-        ["reduce_transcript_resumable", "stop_scan_cursor_path", "block_prose"],
-    # Same whole-session rationale as pr-report-destination-gate above (#1113).
-    HOOKS / "completion-verify" / "pr-anchor-existence-gate" / "impl.py":
-        ["reduce_transcript_resumable", "stop_scan_cursor_path"],
     # Matches search commands in the last N lines only; reads the tail from the
     # end instead of loading up to 50 MB to keep 400 lines (#1279).
     HOOKS / "preflight-gate" / "block-gh-issue-create-without-dup-search" / "impl.py":

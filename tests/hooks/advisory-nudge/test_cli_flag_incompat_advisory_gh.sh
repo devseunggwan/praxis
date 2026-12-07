@@ -1,18 +1,20 @@
 #!/bin/bash
-# test_gh_flag_verify.sh — coverage for hooks/preflight-gate/gh-flag-verify/impl.py
+# test_cli_flag_incompat_advisory_gh.sh — coverage for the gh flag check
+# (hooks/advisory-nudge/cli-flag-incompat-advisory/gh_flags.py, formerly the
+# gh-flag-verify hook) through the hook entry point impl.py
 #
 # Synthesizes Claude Code PreToolUse hook payloads and asserts:
 #   deny   → exit 2 + stdout JSON has permissionDecision "deny"
 #   silent → exit 0 + stdout empty (no JSON, no permissionDecision)
 #
-# Usage: bash tests/test_gh_flag_verify.sh
+# Usage: bash tests/hooks/advisory-nudge/test_cli_flag_incompat_advisory_gh.sh
 # Exit:  0 = all pass; 1 = at least one fail
 
 set +e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-HOOK="$ROOT_DIR/hooks/preflight-gate/gh-flag-verify/impl.py"
+HOOK="$ROOT_DIR/hooks/advisory-nudge/cli-flag-incompat-advisory/impl.py"
 
 if [ ! -x "$HOOK" ]; then
   echo "FAIL: hook not executable: $HOOK" >&2
@@ -74,13 +76,13 @@ except Exception:
   fi
 }
 
-echo "test_gh_flag_verify"
+echo "test_cli_flag_incompat_advisory_gh"
 
 # ---------------------------------------------------------------------------
 # T01: gh search issues --state all → DENY
-# block-gh-state-all also covers this; here we verify gh-flag-verify catches
+# block-gh-state-all also covers this; here we verify the gh flag check catches
 # it independently (--state is in the allowed set but value is validated by
-# block-gh-state-all; --state itself is a valid flag so gh-flag-verify passes).
+# block-gh-state-all; --state itself is a valid flag so the gh flag check passes).
 # Actually: --state IS in allowed set for search issues so this should pass
 # the flag-presence check; the value restriction is block-gh-state-all's job.
 # Revised: test that --state open is SILENT (valid flag + valid value).

@@ -465,8 +465,8 @@ mutation. Each has been used on a real release-lag investigation.
      `decision` field while exiting 0 are recorded as `pass`. A `coarse`
      "pass" is therefore **not** evidence the hook allowed the call.
    - **One fire can produce two rows.** A hook that calls
-     `record_session_fire` directly (`pr-report-destination-gate`,
-     `askuserquestion-loop-signal`) still passes through `@fail_open`, so a
+     `record_session_fire` directly (`askuserquestion-loop-signal`, among
+     others) still passes through `@fail_open`, so a
      `rich` row and a `coarse` duplicate are both written for a single
      invocation — see `_fire_ledger.record_session_fire`'s docstring. Filter
      to `granularity=="rich"` rather than counting rows, or a single fire
@@ -479,8 +479,9 @@ mutation. Each has been used on a real release-lag investigation.
    nothing.
 
 3. **Negative-discrimination probe** — feed an input the hook is specified to
-   *ignore* and confirm silence. For `model-routing-advisory`, a non-Claude
-   provider prefix (`--model gemini:pro`) must stay silent per its spec. A hook
+   *ignore* and confirm silence. For `cli-flag-incompat-advisory`,
+   `kubectl exec pod -- mytool --use-protocol-buffers` (the flag belongs to the
+   in-container command) must stay silent per its spec. A hook
    that fires on its documented no-op input is over-triggering, which a
    positive-only test will not catch.
 

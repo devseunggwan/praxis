@@ -288,7 +288,6 @@ For each approved action:
    - Body: per project convention, with background + task list
    - **Now run the gate** (Step 0 → Step 0a) with the draft in hand.
    - Command: `gh issue create --repo <verified_backing_repo> --title "$TITLE" --body "$BODY"` — always pass `--repo` with the repo Step 0 verified. A bare `gh issue create` silently targets whichever checkout the shell happens to be in, discarding the Step 0 result and skipping the `cross-boundary-preflight` hook, which keys on `--repo`.
-   - **Hub-mediated orgs:** the mandatory `--repo` newly exposes this call to `block-child-repo-issue-create`, which hard-blocks (exit 2) when `PRAXIS_HUB_MEDIATED_ORGS` names the verified repo's org and the repo is not that org's hub. A bare `gh issue create` used to pass that hook by carrying no `--repo` at all. When the verified backing repo is a child repo of a hub-mediated org, route through the org's hub creation skill instead of `gh issue create` — do not drop `--repo` to get past the block, and do not set `PRAXIS_HOOK_BYPASS_HUB_ENFORCE`. Praxis itself configures no hub-mediated org, so this branch is inert by default.
    - **Verification (mandatory):** issue URL is returned, `gh issue view {url}` succeeds, AND the URL's repo matches the verified backing repo (catches misrouting)
 
 3. **Global `~/.claude/CLAUDE.md` draft** → Write proposed rule addition as a markdown block, routed by target

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""PreToolUse(Bash) advisory: nudge `<cli> <subcmd> --help` before known
-mode-incompatible flag combinations land on external CLIs.
+"""PreToolUse(Bash) CLI flag checks: deny unknown `gh` flags, and nudge
+`<cli> <subcmd> --help` before known mode-incompatible flag combinations land
+on other external CLIs.
 
-Companion to `gh-flag-verify.py` — that hook hard-blocks (exit 2) when a
-gh subcommand sees an unknown flag, leveraging the deterministic gh COMPAT
-table. This hook is the **advisory** counterpart for other CLIs (`git`,
-`kubectl`) where:
+Two checks share this entry point:
+
+  • `gh_flags.py` (folded in from the `gh-flag-verify` hook, #1685) hard-blocks
+    (exit 2) when a gh subcommand sees an unknown flag, leveraging the
+    deterministic gh COMPAT table. It runs only for the hosts that hook was
+    registered for (`GH_FLAG_HOSTS`), and its deny or opt-in rewrite settles
+    the call.
+  • The advisory checks below cover other CLIs (`git`, `kubectl`) where:
 
   • the surface area is much larger than gh
   • flag-subcommand tables are not as cleanly versioned
@@ -27,7 +32,8 @@ Trigger surface (issue #248):
 
 Design:
 
-  • **Advisory only** — writes to stderr, exits 0. Never blocks the command.
+  • **Advisory only** (the git / kubectl checks) — writes to stderr, exits 0.
+    Never blocks the command.
   • **Plugin-style dispatch** — each CLI gets a `_check_<cli>` function that
     returns Optional[str] (the advisory text). New CLIs are added by writing
     a new check function and registering it in CHECKS.
@@ -60,7 +66,8 @@ import sys
 from pathlib import Path
 from typing import Callable, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "_lib"))
-from _hook_runtime import fail_open  # type: ignore[import-not-found]  # noqa: E402
+import _folded_check  # type: ignore[import-not-found]  # noqa: E402
+from _hook_runtime import fail_open, member_host  # type: ignore[import-not-found]  # noqa: E402
 from _payload import read_bash_payload  # type: ignore[import-not-found]  # noqa: E402
 from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
     Token,
@@ -274,8 +281,31 @@ CHECKS: tuple[Callable[[list[Token]], Optional[str]], ...] = (
 # Main
 # ---------------------------------------------------------------------------
 
+_HERE = Path(__file__).resolve().parent
+
+# The `gh` flag check folded in from `gh-flag-verify` (#1685) keeps that
+# hook's host scope; None is a standalone run (tests, replay scripts).
+GH_FLAG_HOSTS = frozenset({"claude", "codex"})
+
+
 @fail_open
 def main() -> int:
+    payload_raw = sys.stdin.read()
+    host = member_host()
+    if host is None or host in GH_FLAG_HOSTS:
+        # A deny or a rewrite from the gh check settles the call: a deny stops
+        # it, and a rewrite only fires on a single `gh` segment, which none of
+        # the advisory checks below match.
+        gh_flags = _folded_check.load(_HERE / "gh_flags.py", "_praxis_cli_flag_incompat_gh_flags")
+        rc, out, err = _folded_check.run(gh_flags.main, payload_raw, "cli-flag-incompat-advisory gh_flags")
+        sys.stderr.write(err)
+        if rc == 2 or out.strip():
+            sys.stdout.write(out)
+            return rc
+    return _folded_check.replay_stdin(payload_raw, _advise)
+
+
+def _advise() -> int:
     parsed = read_bash_payload()
     if parsed is None:
         return 0  # non-Bash tool or malformed stdin — fail-open

@@ -1107,8 +1107,7 @@ approve blindly.
     tool_use, not per subcommand, so the window stays uncut. Crediting an
     `is_error` result instead would let a merge this gate itself blocked spend
     the window, and the legitimate retry could never pass. The same granularity
-    is recorded at `hooks/completion-verify/pr-anchor-existence-gate/spec.md`
-    as structural rather than a local bug; every gate correlating tool_use to
+    is structural rather than a local bug; every gate correlating tool_use to
     tool_result shares it.
   - `true || gh pr merge 833` — the merge did NOT run yet the call exits clean.
     Crediting it would advance the cut past a briefing nothing consumed and deny
@@ -1194,11 +1193,10 @@ merge-only, per the issue scope (only the merge failure was reproduced).
 
 **Deny reason carries the whole verb's checklist (issue #873).** The briefing
 is one of three gates that fire on every `gh pr merge` whatever the flags — the
-other two are `pre-merge-approval-gate` and `side-effect-scan`. Four more are
+other two are `pre-merge-approval-gate` and `side-effect-scan`. Three more are
 conditional: `gh-merge-worktree-precondition` (only with `--delete-branch`),
-`commit-title-length-check` (only with `--squash`), `pipefail-advisory` (only
-when the merge is piped), and `session-intent` (only when the session never
-declared a mutation intent). The checklist keeps that split
+`commit-title-length-check` (only with `--squash`), and `pipefail-advisory`
+(only when the merge is piped). The checklist keeps that split
 explicit — a conditional gate listed as unconditional sends the reader looking
 for a requirement that does not apply to their command.
 Before #873 each was discovered by its own separate block, costing a retry turn

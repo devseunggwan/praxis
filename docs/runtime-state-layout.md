@@ -79,17 +79,14 @@ did not move them:
 
 | Entry                                                              | Producer                                                                                     |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `session-intent-<sid>.json`                                        | `preflight-gate/session-intent`                                                              |
 | `md-read-history-<sid>.json`                                       | `postuse-correction/pre-edit-md-escape-advisory`                                             |
 | `path-probe-gate/`                                                 | `advisory-nudge/path-probe-gate`                                                             |
 | `pre-output-falsification-gate/`                                   | `advisory-nudge/pre-output-falsification-gate`                                               |
 | `bulk-write-checkpoint/`                                           | `advisory-nudge/bulk-write-memory-checkpoint`                                                |
 | `bash-worktree-advisory/`                                          | `advisory-nudge/bash-worktree-existence-advisory`                                            |
-| `gh-json-<sid>/`                                                   | `preflight-gate/gh-json-validator`                                                           |
 | `worktree-prune-snapshot-<sid>.json`                               | `preflight-gate/worktree-prune-snapshot-gate`                                                |
 | `poll-loop-waiters-<sid>.json`                                     | `preflight-gate/foreground-poll-loop-guard`                                                  |
 | `approval-premise-ack-<sid>.json`                                  | `preflight-gate/approval-premise-reread-gate` (consumed on read)                              |
-| `gh-label-cache.json`                                              | `preflight-gate/gh-label-verify` (per-repo label sets, #1182 — pre-#1182 XDG location not migrated) |
 | `stop-scan-<hook>-<sid>.json`                                      | Stop gates' resumable reduction cursors (`reduce_transcript_resumable`, #1237)               |
 | `scan-<hook>-<part>-<sid>.json`                                    | Resumable scan cursors of the three commit-path scanners (#1280)                             |
 | `hermes-transcripts/`                                              | `plugins/hermes/bridge.py`: Hermes session transcripts and their sync state (#1633)          |

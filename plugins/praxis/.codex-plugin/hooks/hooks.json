@@ -61,11 +61,6 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/strike-counter.sh preprompt",
             "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/session-intent.sh",
-            "timeout": 5
           }
         ]
       }
@@ -77,7 +72,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse Bash codex",
-            "timeout": 15
+            "timeout": 10
           }
         ]
       },
@@ -132,16 +127,6 @@
         ]
       },
       {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse 'Edit|Write' codex",
-            "timeout": 5
-          }
-        ]
-      },
-      {
         "matcher": "AskUserQuestion|Edit|NotebookEdit|Write",
         "hooks": [
           {
@@ -152,11 +137,11 @@
         ]
       },
       {
-        "matcher": "Write",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/memory-distillation-fields-gate.sh",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse 'Edit|Write' codex",
             "timeout": 5
           }
         ]

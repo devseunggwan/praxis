@@ -88,7 +88,7 @@ blocking tier; on a demoted one the fact is dropped and its `"Skill"` line
 scan is not paid for either (#1387).
 
 The row `Code review (general, MANDATORY before commit)` in
-[`model-routing-advisory/spec.md`](../model-routing-advisory/spec.md) names the
+[`docs/skill-agent-routing.md`](../../../docs/skill-agent-routing.md) names the
 `oh-my-claudecode:code-reviewer` agent, and the row below it names
 `praxis:codex-review-wrap`. They are two separate mandatory passes; only the
 second has a gate.

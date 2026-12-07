@@ -150,7 +150,6 @@ def test_merge_verb_checklist_names_every_merge_gate() -> None:
         "merge-gate (worktree)",
         "commit-title-length-check",
         "pipefail-advisory",
-        "session-intent",
     ):
         assert gate in out, f"merge checklist must name {gate}"
     # Satisfaction forms, verified against each hook's own source.
@@ -177,7 +176,6 @@ def test_merge_checklist_splits_unconditional_from_conditional() -> None:
         "merge-gate (worktree)",            # requires -d / --delete-branch
         "commit-title-length-check",        # requires -s / --squash
         "pipefail-advisory",                # requires a pipe
-        "session-intent",                   # requires a read-only-intent session
     ):
         assert flag_gated in tail, f"{flag_gated} is flag-gated — belongs below the split"
 
@@ -395,15 +393,11 @@ LEGACY_UNMIGRATED = {
     "block-pr-without-precommit-evidence",
     "commit-title-length-check",
     "cross-boundary-preflight",
-    "gh-flag-verify",
-    "gh-json-validator",
-    "gh-label-verify",
     # Moved here from advisory-nudge with merge-gate (issue #1650); this lint
     # never covered it there, and its strict-mode stderr block is hand-rolled.
     "merge-gate/menu",
     "pre-edit-protected-branch-guard",
     "pre-gh-pr-create-dedup-gate",
-    "session-intent",
     "side-effect-scan",
     "verify-commit-flag-override",
 }

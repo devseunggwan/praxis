@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# test_worktree_edit_gate.sh — coverage for hooks/preflight-gate/worktree-edit-gate/impl.py
+# test_pre_edit_protected_branch_guard_worktree.sh — coverage for the worktree
+# check (hooks/preflight-gate/pre-edit-protected-branch-guard/worktree_check.py,
+# formerly the worktree-edit-gate hook), run directly and through the hook
+# entry point impl.py
 #
 # Uses a REAL temp git repo to exercise genuine branch detection — git is not
 # mocked. All inline git commands use -c user.name / -c user.email to avoid
 # env-sensitive config failures in CI.
 #
-# Usage: bash tests/hooks/preflight-gate/test_worktree_edit_gate.sh
+# Usage: bash tests/hooks/preflight-gate/test_pre_edit_protected_branch_guard_worktree.sh
 # Exit:  0 = all pass; 1 = at least one fail
 
 set +e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-HOOK="$ROOT_DIR/hooks/preflight-gate/worktree-edit-gate/impl.py"
+HOOK="$ROOT_DIR/hooks/preflight-gate/pre-edit-protected-branch-guard/worktree_check.py"
+ENTRY="$ROOT_DIR/hooks/preflight-gate/pre-edit-protected-branch-guard/impl.py"
 
 if [ ! -x "$HOOK" ]; then
   echo "FAIL: hook not executable: $HOOK" >&2
@@ -385,6 +389,29 @@ notebook_test
 run_case "Bash tool → pass (not in scope)" pass \
   Bash "$REPO_DIR/src/main.py" \
   "PRAXIS_WORKTREE_ENFORCED_REPOS=$REPO_BASENAME"
+
+# ---------------------------------------------------------------------------
+# Surface 18: through the pre-edit-protected-branch-guard entry point (#1685)
+#
+# PRAXIS_PBGUARD_SKIP=1 silences the host hook's own protected-branch paths, so
+# what is left is the folded worktree check. It keeps its own bypass variable:
+# PRAXIS_PBGUARD_SKIP does not switch it off.
+# ---------------------------------------------------------------------------
+
+checkout_branch main
+SAVED_HOOK="$HOOK"
+HOOK="$ENTRY"
+run_case "entry: source file + enforced repo + main → block" block \
+  Edit "$REPO_DIR/src/main.py" \
+  "PRAXIS_WORKTREE_ENFORCED_REPOS=$REPO_BASENAME" "PRAXIS_PBGUARD_SKIP=1"
+run_case "entry: no ENFORCED_REPOS → pass" pass \
+  Edit "$REPO_DIR/src/main.py" "PRAXIS_PBGUARD_SKIP=1"
+run_case "entry: worktree bypass set → pass" pass \
+  Edit "$REPO_DIR/src/main.py" \
+  "PRAXIS_WORKTREE_ENFORCED_REPOS=$REPO_BASENAME" "PRAXIS_PBGUARD_SKIP=1" \
+  "PRAXIS_HOOK_BYPASS_WORKTREE_GATE=1"
+notebook_test
+HOOK="$SAVED_HOOK"
 
 # ---------------------------------------------------------------------------
 # Summary

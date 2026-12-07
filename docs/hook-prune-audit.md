@@ -551,3 +551,70 @@ escalate, so its "do not merge" reading stands:
   cycle, while 30 days fails CI again on 2027-01-07 if nothing was decided.
   Whoever acts on the decision either removes the hook or records a keep
   ground and sets `review_by` to that date + 90 days.
+
+### Removal decision (issue #1685)
+
+The maintainer chose to act on the merge and drop verdicts above in one PR,
+re-checking each hook first and keeping the core enforcement hooks where the
+ground for removing them was weak. Before each removal this PR re-read who
+depends on the hook (skill bodies, the rule-enforcement map's token grounds,
+other hooks' specs and code, tests) and its fires on both ledgers.
+
+Result: 13 removed, 2 merged, 4 kept.
+
+| Hook | Decision | Ground |
+| --- | --- | --- |
+| `gh-flag-verify` | **merged** into `cli-flag-incompat-advisory` as `gh_flags.py` | Deny and rewrite behaviour, block prefix, `PRAXIS_GH_FLAG_VERIFY_REWRITE` and the claude/codex host scope are unchanged |
+| `worktree-edit-gate` | **merged** into `pre-edit-protected-branch-guard` as `worktree_check.py` | Same rule on the same tool surface; block prefix and `PRAXIS_WORKTREE_*` / `PRAXIS_HOOK_BYPASS_WORKTREE_GATE` unchanged; both now share one 10 s timeout |
+| `block-child-repo-issue-create` | removed | 0 escalations; its org list (`docs/hub-mediated-orgs.md`) goes with it. `cross-boundary-preflight` still covers cross-boundary repo writes |
+| `exclusion-probe-gate` | removed | 0 escalations |
+| `gh-json-validator` | removed | 0 escalations; `gh` itself rejects an unknown `--json` field and lists the valid ones (`Unknown JSON field: "nosuchfield"` / `Available fields:`, gh 2.106.0) |
+| `gh-label-verify` | removed | 0 escalations |
+| `memory-distillation-fields-gate` | removed | 0 escalations in 2,190 sessions; `scripts/check-memory-frontmatter.py` still checks the fields in CI |
+| `model-routing-advisory` | removed | 0 escalations; the routing table other hooks cite moves to [`skill-agent-routing.md`](skill-agent-routing.md) |
+| `pr-anchor-existence-gate` | removed | 0 escalations. `anchor-comment-gate` (785 escalations) still checks every anchor that is posted; nothing now checks that a PR got one |
+| `pr-report-destination-gate` | removed | 0 escalations |
+| `push-remote-ref-verify` | removed | 0 escalations; `_git_push_target.py`, extracted from it, stays for `pr-thread-resolve-advisory` |
+| `readonly-verify-deferral-gate` | removed | 0 escalations |
+| `session-intent` | removed | 0 escalations in 2,569 sessions; with it go its UserPromptSubmit registration and its state file |
+| `settings-path-advisory` | removed | 0 escalations; [`RULE-BACKSTOP-GAPS.md`](hook/RULE-BACKSTOP-GAPS.md) records that the settings-file lane has no hook again |
+| `version-bump-evidence-check` | removed | 0 escalations |
+| `strike-counter` | **kept** | The `strike`, `strikes` and `reset-strikes` skills write and read its state, and its Stop path is the strike-3 block. It escalates only after a strike is declared, so zero escalations means no strike was declared, not that the hook did nothing |
+| `negative-existence-verdict-gate` | **kept** | The only hook behind the `E2` token of *Negative Claims State Their Scan Scope* (the rule-enforcement map grades it `Default → block`). Removing it would leave that token false. It is a Stop hook, so it has no Hermes row and was scored on 103 Claude Code sessions |
+| `protected-paths-guard` | **kept** | Guards credential-shaped files (`.env`, keys, SSH config): a rare, high-cost event of the kind the rule above says quiet does not settle. It is one of the two grounds of the *Scope Discipline* token |
+| `rejected-mutation-reconsent-gate` | **kept** | The only hook behind *Approval Premises Are Re-read at Execution*'s "a rejected command stays rejected"; it fires only after a refusal, which is rare by design |
+
+The four kept hooks get `review_by: 2027-03-07` (this decision, 2026-12-07,
+plus 90 days), the keep rule of `CONTRIBUTING.md` → *Evidence and sunset
+review* rule 2.
+
+Outside this repository: three rules lose the only hook their `E1` token
+named (*Failure, Stall & Concealment* → `pr-report-destination-gate`; *User
+Instructions Are Not Downstream of Self-Imposed Verification* →
+`readonly-verify-deferral-gate`; *Push before you switch context* →
+`push-remote-ref-verify`), and the rule-enforcement map's grounds for
+*CLI Binary Verification*, *Scope Discipline* and *Cross-boundary repo writes*
+name removed hooks next to ones that stay. Those tokens live in the rule
+file, not here; this PR does not change them.
+
+### `bypass-route-signal` re-audit (2026-12-08)
+
+Its `review_by` (2026-12-08) came due while this PR was open, and the
+maintainer chose to settle it here. Same data source and rule as above,
+both reports re-taken on 2026-12-08:
+
+| Hook | G | Claude Code ledger | Hermes ledger | Axis | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `bypass-route-signal` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 n/a | **keep** - observe-only: no escalation path |
+
+It is a `Stop` hook, so the Hermes bridge does not run it and it has no
+Hermes row. Its spec defines it as a frequency meter that "never blocks,
+never emits a decision the model can read, and never tells the user
+anything", the same case as `bypass-telemetry` under rule 3, so zero
+escalations is the designed output. The meter's own output is the
+`bypass-route-events-*` family: 3 records in the window (files dated
+2026-11-09, 2026-11-26 and 2026-12-02 in `~/.praxis/telemetry`), so it is
+recording. Whether those counts justify the prompt hook of issue #1338 is
+that issue's decision, not this audit's.
+
+New `review_by`: `2027-03-08` (2026-12-08 plus 90 days, the keep rule).

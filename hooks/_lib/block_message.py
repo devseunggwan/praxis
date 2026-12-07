@@ -153,9 +153,6 @@ Conditional — fire only in the stated situation:
     title). Advisory.
   Merge piped into another command          ← pipefail-advisory
     `gh pr merge ... | tail -3` reports success even when the merge failed.
-  Mutation verb declared for this session   ← session-intent
-    A session that opened read-only and never stated a mutation intent: asks,
-    and denies under PRAXIS_INTENT_PIVOT_MODE=block.
 
 Approving one PR approves only that PR — a companion or follow-up merge needs
 its own briefing and its own answer.

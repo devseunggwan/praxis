@@ -2,7 +2,7 @@
 
 Eight impl.py files carried their own git subprocess wrapper — byte-identical
 `_run_git` copies in `pre-edit-protected-branch-guard` and
-`worktree-edit-gate`, plus near-variants in `anchor-comment-gate` (`_git`),
+`worktree-edit-gate` (now its `worktree_check.py`, #1685), plus near-variants in `anchor-comment-gate` (`_git`),
 `merge-gate` (worktree check) (`_run`, git call site),
 `postcompact-context` (`_run`, git call site), `block-personal-asset-leak`
 (`_git_output`), `pre-commit-staged-file-enumeration` (`_git`), and

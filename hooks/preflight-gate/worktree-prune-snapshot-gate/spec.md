@@ -26,8 +26,7 @@ the equivalent gap for bare prune.
 ## Snapshot-recorded decision: state file, not transcript tail
 
 The task named two candidate designs; this hook uses a **session-scoped
-state file** keyed by `session_id`, the same primitive `session-intent`
-already established (`hooks/preflight-gate/session-intent/impl.py`). A
+state file** keyed by `session_id`. A
 transcript-tail scan was rejected: it would need to re-parse the full
 session's tool-call history on every Bash invocation (unbounded, growing
 cost) and the hook payload has no stable API for "list of prior commands
@@ -45,8 +44,7 @@ State file location (priority order):
    for direct CLI/test invocation without a payload).
 
 State file shape: `{"snapshot_taken": true}`. The flag is sticky once set —
-it never resets within a session (mirrors `session-intent`'s
-`mutation_verb_seen`).
+it never resets within a session.
 
 ## Detection
 
@@ -119,7 +117,6 @@ it never blocks on an inability to determine session state.
 | Hook | Scope | Overlap |
 | ------ | ------- | --------- |
 | `merge-gate` (worktree check) | Blocks `gh pr merge --delete-branch` when the head branch is still checked out in a worktree | Same failure family (worktree-registry hazard around merge/prune), different trigger command and different check (this hook checks session history, not live `git worktree list` state at gate time) |
-| `session-intent` | Session-scoped read-intent vs. mutation-pivot drift, same state-file-keyed-by-`session_id` primitive | Shares the state-file design, unrelated detection domain |
 | `destructive-bash-guard` | Advisory nudge for `rm -rf`, `git clean -f`, `git reset --hard`, etc. | Different role (advisory vs. preflight-gate) and different failure mode — that hook flags destructive commands unconditionally; this hook conditions the block on *absence of a prior snapshot*, not on the command itself being inherently destructive |
 
 ## Registration status (deferred)

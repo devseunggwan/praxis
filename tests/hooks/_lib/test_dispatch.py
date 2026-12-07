@@ -69,13 +69,13 @@ def test_group_members_count_and_roles():
     # exact-`Bash` entry (#1239), so they are members here and standalone on
     # their remaining matcher.
     members = _dispatch.group_members("PreToolUse", "Bash")
-    assert len(members) == 54, f"expected 54 exact-Bash members, got {len(members)}"
+    assert len(members) == 47, f"expected 47 exact-Bash members, got {len(members)}"
     # every impl path must exist on disk
     for role, name, impl in members:
         assert impl.exists(), f"missing impl for {role}/{name}: {impl}"
     roles = [role for role, _name, _impl in members]
-    assert roles.count("preflight-gate") == 29
-    assert roles.count("advisory-nudge") == 25
+    assert roles.count("preflight-gate") == 24
+    assert roles.count("advisory-nudge") == 23
 
 
 def test_group_members_host_filter():
@@ -89,18 +89,17 @@ def test_group_members_host_filter():
     claude = _dispatch.group_members("PreToolUse", "Bash", host="claude")
     codex = _dispatch.group_members("PreToolUse", "Bash", host="codex")
 
-    assert len(unfiltered) == 54  # host=None -> canonical, unfiltered view
-    # the only host-restricted Bash members are the 8 claude-only guards
+    assert len(unfiltered) == 47  # host=None -> canonical, unfiltered view
+    # the only host-restricted Bash members are the 7 claude-only guards
     assert names(claude) == names(unfiltered)
     assert "block-commit-without-codex-review" not in names(codex)
     assert "pre-commit-staged-file-enumeration" not in names(codex)
-    assert "model-routing-advisory" not in names(codex)
     assert "block-unmatched-glob" not in names(codex)
     assert "unenforced-step-advisory" not in names(codex)
     assert "question-turn-mutation-gate" not in names(codex)
     assert "cited-rule-gate" not in names(codex)
     assert "rejected-call-probe-gate" not in names(codex)
-    assert len(codex) == 46
+    assert len(codex) == 40
 
 
 # --------------------------------------------------------------------------- #
@@ -113,14 +112,13 @@ def test_group_members_host_filter():
 #
 # Two Edit groups on purpose: the `Edit|Write` members must NOT be folded into
 # the `Edit|NotebookEdit|Write` group — they would start firing on NotebookEdit
-# calls their matcher never covered.
+# calls their matcher never covered. (`worktree-edit-gate` left this group
+# when #1685 folded it into `pre-edit-protected-branch-guard`; its check skips
+# NotebookEdit itself, so the move adds no NotebookEdit block.)
 # --------------------------------------------------------------------------- #
 
 EDIT_WRITE_MEMBERS = {
-    "settings-path-advisory",
-    "worktree-edit-gate",
     "write-decision-consistency-gate",
-    "exclusion-probe-gate",
 }
 # The completion gates that also grade a subagent's final turn (#1337).
 # Claude-only, so the pin is the canonical (unfiltered) view; the per-host
@@ -239,7 +237,6 @@ def test_edit_notebook_write_group_members():
 POSTTOOLUSE_BASH_MEMBERS = (
     "bypass-telemetry",
     "anchor-comment-gate",
-    "push-remote-ref-verify",
     "pr-thread-resolve-advisory",
 )
 
@@ -348,7 +345,7 @@ def test_posttooluse_group_forwards_member_stderr_and_context(tmp_path, monkeypa
 
 
 def test_posttooluse_members_clamp_their_spawns_to_the_member_deadline(monkeypatch):
-    # push-remote-ref-verify and pr-thread-resolve-advisory spawn git / gh
+    # pr-thread-resolve-advisory spawns git (through _git_push_target) and gh
     # through fixed default timeouts (10 s / 5 s). Inside the group those must
     # shrink to the member's remaining budget, and a sub-floor slice must not
     # spawn at all — otherwise one slow call outlives the node timeout.
@@ -388,14 +385,11 @@ def test_posttooluse_members_clamp_their_spawns_to_the_member_deadline(monkeypat
 
 
 def test_edit_groups_host_filter():
-    # exclusion-probe-gate / path-probe-gate are hosts:["claude","codex"];
-    # a cursor install's dispatcher must not re-include them.
+    # path-probe-gate is hosts:["claude","codex"]; a cursor install's
+    # dispatcher must not re-include it.
     def names(ms):
         return {n for _r, n, _i in ms}
 
-    assert "exclusion-probe-gate" not in names(
-        _dispatch.group_members("PreToolUse", "Edit|Write", host="cursor")
-    )
     assert "path-probe-gate" not in names(
         _dispatch.group_members("PreToolUse", "Edit|NotebookEdit|Write", host="cursor")
     )
@@ -1064,8 +1058,8 @@ def test_load_group_matches_manifest():
     members, budget, timeouts = _dispatch.load_group("PreToolUse", "Bash")
     assert set(timeouts) == {(r, n) for r, n, _i in members}
     assert budget == max(timeouts.values())
-    assert budget == 15  # the two 15s gh gates set today's group budget
-    assert timeouts[("preflight-gate", "gh-label-verify")] == 15
+    assert budget == 10  # the 10 s members (merge-gate and others) set today's group budget
+    assert timeouts[("preflight-gate", "merge-gate")] == 10
     assert _dispatch.group_members("PreToolUse", "Bash") == members
 
 
@@ -1816,7 +1810,7 @@ def test_real_stop_group_keeps_strike_counter_standalone():
     names = [n for _r, n, _i in _dispatch.group_members("Stop", None, host="claude")]
     assert "strike-counter" not in names
     assert names[:1] == ["completion-verify"]  # shell member
-    assert len(names) == 18
+    assert len(names) == 15
 
 
 # --------------------------------------------------------------------------- #

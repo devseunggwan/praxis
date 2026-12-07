@@ -157,7 +157,7 @@ this hook.
 | `PRAXIS_PERSONAL_REPO_OWNERS` unset (default)    | Class 2 + Write/Edit surface **inactive** — behavior identical to the pre-#658 dotfiles-only hook |
 | `PRAXIS_PERSONAL_REPO_OWNERS=<owner>[,<owner>…]` | Class 2 active for the listed owner handles (case-insensitive); Write/Edit surface active         |
 
-The owners env var mirrors the `worktree-edit-gate` /
+The owners env var mirrors the worktree check's (`pre-edit-protected-branch-guard`) /
 `PRAXIS_WORKTREE_ENFORCED_REPOS` opt-in pattern: shipped users see zero
 behavior change until they declare their own personal owners.
 

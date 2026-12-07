@@ -50,6 +50,7 @@ import json
 import os
 import re
 import sys
+import time
 
 import sys as _sys
 from pathlib import Path as _Path
@@ -60,8 +61,21 @@ from _path_scope import (  # type: ignore[import-not-found]  # noqa: E402
     contains_fragment,
 )
 from _hook_io import emit_decision  # type: ignore[import-not-found]  # noqa: E402
+import _folded_check  # type: ignore[import-not-found]  # noqa: E402
+import _hook_runtime  # type: ignore[import-not-found]  # noqa: E402
 from _hook_runtime import fail_open  # type: ignore[import-not-found]  # noqa: E402
 from _payload import read_payload  # type: ignore[import-not-found]  # noqa: E402
+
+_HERE = _Path(__file__).resolve().parent
+
+# The worktree check (folded in from `worktree-edit-gate`, #1685) and this
+# hook's own git probes share one host timeout (manifest `timeout`; a test
+# pins the two together) where each used to have its own, so a standalone run
+# publishes a deadline the budget-aware git calls size themselves from,
+# leaving RESERVE_SEC to print the answer. Under the dispatcher its member
+# deadline is already published and is used as is.
+HOOK_TIMEOUT_SEC = 10
+RESERVE_SEC = 1.0
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -420,6 +434,28 @@ def _is_inflight_edit(file_path: str, repo_root: str, dirty_files: set[str]) -> 
 
 @fail_open
 def main() -> int:
+    payload_raw = sys.stdin.read()
+    own_deadline = _hook_runtime._MEMBER_DEADLINE is None
+    if own_deadline:
+        _hook_runtime.set_member_deadline(time.monotonic() + HOOK_TIMEOUT_SEC - RESERVE_SEC)
+    try:
+        # The worktree check goes first; its block settles the call, the
+        # same as when it ran as its own hook in the same PreToolUse event.
+        worktree = _folded_check.load(_HERE / "worktree_check.py", "_praxis_pbguard_worktree_check")
+        rc, out, err = _folded_check.run(
+            worktree.main, payload_raw, "pre-edit-protected-branch-guard worktree_check"
+        )
+        sys.stderr.write(err)
+        if rc == 2 or out.strip():
+            sys.stdout.write(out)
+            return rc
+        return _folded_check.replay_stdin(payload_raw, _guard)
+    finally:
+        if own_deadline:
+            _hook_runtime.set_member_deadline(None)
+
+
+def _guard() -> int:
     payload = read_payload()
     if payload is None:
         return 0  # fail-open on malformed input

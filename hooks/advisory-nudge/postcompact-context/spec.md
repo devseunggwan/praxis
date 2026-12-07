@@ -224,7 +224,6 @@ not emitted on their platforms.
 | Hook | Scope | Overlap |
 | ------ | ------- | --------- |
 | `strike-counter` (SessionStart, no matcher) | re-emits strike count on every session start | Complementary — on a `compact` start both fire; strike-counter carries the count, this hook carries the count plus cwd / branch / PR in one block |
-| `session-intent` (UserPromptSubmit) | classifies first-prompt read-intent | None — different event |
 | `path-probe-gate` | guard Edit/Write nested path | Complementary — that hook addresses the consequence (post-compaction path-guessing); this hook addresses the upstream signal |
 
 ## Known limitations

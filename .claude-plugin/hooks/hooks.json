@@ -86,11 +86,6 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/codex-review-route.sh",
             "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/session-intent.sh",
-            "timeout": 5
           }
         ]
       }
@@ -102,7 +97,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse Bash claude",
-            "timeout": 15
+            "timeout": 10
           }
         ]
       },
@@ -177,16 +172,6 @@
         ]
       },
       {
-        "matcher": "Edit|Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse 'Edit|Write' claude",
-            "timeout": 5
-          }
-        ]
-      },
-      {
         "matcher": "mcp__.*",
         "hooks": [
           {
@@ -207,11 +192,11 @@
         ]
       },
       {
-        "matcher": "Write",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/memory-distillation-fields-gate.sh",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/_dispatch.sh PreToolUse 'Edit|Write' claude",
             "timeout": 5
           }
         ]

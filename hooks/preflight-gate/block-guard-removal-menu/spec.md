@@ -27,8 +27,8 @@ is a structured field, and the relay is separated by collecting the `VAR=1`
 tokens the blocking message printed (see *Relay carve-out*). A 30-day scan of
 943 transcripts found 7 matches in 5 sessions, 6 of them true, against the
 single occurrence #1338 had to price. The prose lane is unchanged:
-`bypass-route-signal` still meters it on `Stop`, and `settings-path-advisory`
-covers the follow-up write to a settings file.
+`bypass-route-signal` still meters it on `Stop`. The follow-up write to a
+settings file has had no hook since #1685 removed `settings-path-advisory`.
 
 ### When it fires
 

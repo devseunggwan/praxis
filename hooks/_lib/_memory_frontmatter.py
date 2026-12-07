@@ -12,9 +12,9 @@ copy of it:
 
   - `hooks/advisory-nudge/memory-hint/impl.py` — the runtime that drops the
     entry,
-  - `scripts/check-memory-frontmatter.py` — the after-the-fact lint,
-  - `hooks/preflight-gate/memory-distillation-fields-gate/impl.py` — the
-    write-time gate (#1426).
+  - `scripts/check-memory-frontmatter.py` — the after-the-fact lint.
+    (`memory-distillation-fields-gate`, the write-time gate of #1426, was
+    removed in #1685.)
 
 Issue #1094 is the incident that names the cost of copies: the lint had omitted
 the inline-comment strip, so `hookable: true # note` read as non-truthy there
