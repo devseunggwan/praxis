@@ -73,26 +73,107 @@ file that holds its full procedure: [probe](references/probe.md) (Step 1),
 
 Findings live on three surfaces and no single command covers them. Run all
 three before writing a word of the briefing: `gh pr checks <N>`; `gh pr view
-<N> --json mergeable,mergeStateStatus,isDraft,headRefOid,reviews,comments`;
+<N> --json mergeable,mergeStateStatus,reviewDecision,isDraft,headRefOid,reviews,comments`;
 and the paginated `reviewThreads` GraphQL query (the inline threads #2 does
 not include). Both `gh pr view` lists stop at 100 rows without saying so, and
 an empty thread list counts only after the same query printed rows on a PR
 known to have threads. Exact commands, the pagination and fork rules:
 [references/probe.md](references/probe.md).
 
+Registering a merge question on an external decision board (Hermes
+`event-bus-pm add --merge-pr …`) **is** the ask: finish this whole step,
+threads and perf-leak record included, before the registration, not after the
+approval arrives (order and fallout: [references/hermes.md](references/hermes.md)).
+
 Stop before asking while CI is pending or failing or a review bot still runs on
-the head. Ask only when `mergeable` is `MERGEABLE` **and** `mergeStateStatus` is
-`CLEAN` or `HAS_HOOKS`, and treat `isDraft` as not ready. Read which commit each
+the head. An empty check list is not a green one: write "CI success" only
+when `statusCheckRollup` (or `gh api repos/<o>/<r>/commits/<head>/check-runs
+--jq .total_count`) has rows on this head; with zero rows say "no CI ran on
+this head" — a `pull_request` workflow can exist and still not have run, and a
+filter that prints failing and pending names prints nothing for both cases. Ask only when `mergeable` is `MERGEABLE` **and** `mergeStateStatus` is
+`CLEAN` or `HAS_HOOKS`, and treat `isDraft` as not ready. `mergeable: MERGEABLE`
+alone only means "no conflict": with `reviewDecision: REVIEW_REQUIRED` the plain
+`gh pr merge` is still refused by branch policy, so never ask on `MERGEABLE`
+without reading those two fields. `reviewDecision` can be empty while the merge
+is still blocked: a ruleset with `required_approving_review_count: 0` plus
+`require_code_owner_review` / `require_last_push_approval` needs a code owner's
+approval of the latest push and never sets `REVIEW_REQUIRED`. On `BLOCKED` with
+all checks green, read `gh api repos/<o>/<r>/rules/branches/<base>` and match
+the diff's paths against `.github/CODEOWNERS`; when a code owner who is not the
+PR author must approve, ask for that review (PR comment plus the team thread)
+instead of a merge, or name `--admin` in Risk if the user may want the bypass.
+When the repo has no CODEOWNERS file (positive-control the lookup by reading a
+known file at the same ref) and the last ~15 PRs merged into the base carry 0
+approving reviews, the required review is bypassed by convention: do not
+request an arbitrary reviewer to clear `REVIEW_REQUIRED` — a guessed reviewer
+is noise and the merge still goes through the user's per-PR approval; say so to
+whoever asked for a reviewer and take the bypass path below. `BLOCKED` with only
+a missing approving review is the one exception: read the ruleset bypass first
+(`gh api repos/<o>/<r>/rulesets --jq '.[].id'`, then per id `gh api
+repos/<o>/<r>/rulesets/<id> --jq .current_user_can_bypass`; `never` on the
+base's ruleset means `--admin` is refused with "At least 1 approving review is
+required", so only a slash-command or bot merge path can be named), then ask
+with the bypass path (`--admin`, a slash-command merge) named in part
+4 and in the approval option. Do not take the path from a merge in a sibling
+repo of the same bundle: rulesets and merge bots differ per repo. Before naming
+a slash-command merge (`/merge force`), confirm that this repo has the bot
+(a workflow or app that answers the command; `gh pr view <recent merged>
+--json mergedBy` showing the bot as merger) — in a repo without one the
+comment merges nothing and the approval, bound to that path, has to be asked
+again for a direct `gh pr merge`. Also read the bot's merge windows (its
+workflow, or its last reply on a recent PR) before asking: a bot can refuse a
+prod merge outside fixed hours (Laplace backend: none 07-11 KST, otherwise
+:11-:27 and :41-:57 each hour) and does not retry on its own, so a comment
+posted outside the window spends the turn; post inside it or schedule the
+re-post, and never reach for an exception flag (`window=exception`) the user
+did not approve. Name the slash-command path in the first ask whenever the
+base needs an approving review the PR lacks: a plain-merge approval refused
+by branch policy has to be asked again. The approval covers only the command it was
+asked for, so a plain merge refused by branch policy cannot be retried with an
+added flag on the same answer (failure-modes rows on `BLOCKED`). Read which commit each
 human approval covers, count the base commits that landed since the branch was
 cut, and re-probe live before answering "did you check?". The table of merge
 states, the semantic-overlap check and when to `update-branch` are in the same
 reference.
 
-Run perf-leak-review on the head you brief (its *Merge gate* commands) and put
-the row `record_review.py commit` (or `run`) prints in the anchor. With
+After bringing the base in, run the PR's full test suite, not only the PR's own
+tests: a clean auto-merge can keep a PR line that references a symbol the base
+deleted (the failure shows up in unrelated-looking test files as a
+`ReferenceError`). When failures appear, run the same files on a clean base
+worktree as the control before calling them pre-existing.
+
+Bring the base in (the update-branch triggers in the probe reference) **before**
+the perf-leak run: the record binds the head, so merging the base afterwards
+voids it and costs a second review round. Exception, checked first: when a
+host-recorded runtime proof (a preview `dag-run` or `screenshot` record) already
+exists on the head and the base overlaps the PR paths by zero (no `CONFLICTING`,
+`git merge-tree` clean), do not catch up even at 3+ commits ahead — the new head
+voids that record and rebuilding it costs a full preview run; write "base N
+commits ahead, overlap 0" in Risk instead ([references/hermes.md](references/hermes.md)). Then run perf-leak-review on the head
+you brief (its *Merge gate* commands) and put the row `record_review.py commit`
+(or `run`) prints in the anchor. With
 `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` merge-gate denies a merge whose head has no
 record. Candidates do not block: refute each from the code or list it in part
-5. A moved head needs a new run.
+5. A moved head needs a new record, but not always a new review: when the head
+moved only by a base merge, run `record_review.py prepare` on the new head and
+`diff -q` its `.diff` against the reviewed head's `.diff`; byte-identical means
+the reviewer already read exactly this PR diff, so `commit` the old record's
+`envelope` key (dump it to a file) on the new head and say "carried, diff
+identical" in the anchor row. Any difference needs a real review, except a
+difference confined to a generated data file the base merge re-resolved (a
+test-duration JSON): filter that file's hunk out of both `.diff`s, require the
+rest to be byte-identical, and name the filtered file in the anchor row.
+
+An approval that arrives on a head the base has since made `CONFLICTING` is
+not executable: resolve, re-record and re-ask (failure-modes row on approvals
+that meet a conflict).
+
+Re-count the base-ahead commits at the ask itself, not only when work started:
+a busy base gains 3+ commits within an hour, so an earlier catch-up does not
+exempt the final probe. Each catch-up moves the head and voids every head-bound
+record (perf-leak, host evidence, anchor first line), so do the catch-up first
+and re-record after it — unless the runtime-proof exception above applies, in
+which case the re-count only feeds the Risk line.
 
 ### Step 2: Grade every finding on all three surfaces
 
@@ -119,9 +200,24 @@ Six parts, in this order:
 1. **What changed**: one plain sentence of what the PR does and what changes
    for the user, then the scope
 2. **What was verified**: real output with the command, and the deepest real
-   surface each claim reached on the current head
+   surface each claim reached on the current head. Grade CI/test-only anchor
+   rows `PASS(mock)`, not mirror or live: a passing suite exercises its test
+   setup, not the installed runtime, even if a merge-question gate accepts it.
 3. **What was NOT verified**: skipped, deferred, blocked, CI-pending
-4. **Risk / blast radius**: who breaks if this is wrong
+4. **Risk / blast radius**: who breaks if this is wrong. Read the base
+   branch's `on: push` workflows before writing it: a merge that rebuilds and
+   pushes a mutable tag a running task definition pulls (`:prod`, `:latest`)
+   is a prod deploy even when no workflow step says "deploy", and an
+   unverified build there is a prod risk, not "first measured after merge".
+   For GitOps, follow each production Application's source revision and sync
+   policy before claiming that a branch merge is separate from deployment
+   ([references/briefing.md](references/briefing.md)).
+   Match each workflow's `paths:` filter against the diff's directories: a
+   change in a shared package (`internal/common`) can trigger several image
+   workflows, and one that writes a new tag back into a GitOps repo deploys
+   a shared service, so name each one. A repo with no `on: push` workflow
+   is checked on the CI side too (pipelines or build projects sourced from
+   the repo) before "no deploy" is written
 5. **Open items**: every finding Step 2 left open, and the gaps from Step 3
 6. **Explicit ask**: `Approve merge?` on its own line, in the text
 
@@ -183,8 +279,9 @@ still binds:
   merge question so the menu runs on the first call.
 - **A PR no reviewer has looked at** (0 reviews, e.g. the review bot skipped
   the head on a rate limit) gets a hold option that names the missing step —
-  `Hold — run codex-review-wrap first` — so the user can pick the review over
-  the merge.
+  `Hold — run an independent Hermes read-only review first` — so the user can
+  pick the review over the merge. Use the configured Hermes model, not a
+  separate Codex CLI.
 - The Step 3 follow-up decision (`Carried: #N` / `Carried: none — <사유>`) may
   ride along as a second question in the same call; it is about this same merge.
   Any other question (a plan approval, a next-task choice) goes in a separate
@@ -197,7 +294,7 @@ rather than branching on an option. Anything short of an approval, an answer
 that adds a condition, or an answer you cannot grade leaves the merge
 unapproved: ask again.
 
-Re-asking later re-runs Step 1. The state moved while you waited.
+Re-asking later re-runs Step 1. The state moved while you waited. When returning from a CI wait or asked why work is still waiting, re-fetch the PR head and checks immediately; if green, complete the anchor, head-bound records, review probe and merge ask in this turn rather than repeating a stale pending status.
 
 ### Step 6: On approval, chain the cleanup — never merge by hand
 

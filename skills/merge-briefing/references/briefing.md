@@ -21,6 +21,15 @@ derived from the author's dotfiles PR-workflow template):
    plus mock-graded anchor rows reads as verified until they ask. When the
    gap is closable before merge (a preview run), offer that as the
    recommended option rather than deferring it to "first prod run".
+   For a feature whose user input feeds a downstream job (keywords saved in
+   the UI that a collection run consumes, settings a sync reads), part 2
+   names the whole data chain it measured: input saved through the real
+   UI/API → the downstream run that read it (the log line showing it picked
+   the input up) → the stored result → the result shown back, the head each
+   hop ran on, and which commits since then were only tested. Users ask
+   "did real saved data run through the pipeline?" before approving a
+   multi-repo feature; a briefing that lists only API calls and tests reads
+   as not having done it.
    A live run of a *neighbouring* path is not the fix verified: when the PR
    fixes a specific failure, name whether the live run hit **that** failure
    (same endpoint, same status) or a stand-in (another error the same code
@@ -48,6 +57,18 @@ that step fails and who else it blocks (later deploys of the same stack). For a
 PR whose value is bookkeeping (version pins, catalogs, docs), part 4 also says
 in one line what happens if it is **not** merged — the user asks that before
 approving a low-stakes PR that still triggers a deploy.
+
+For a GitOps PR, read the production Application (and its parent app-of-apps)
+`source.targetRevision`, Helm `valueFiles`, and `syncPolicy.automated` before
+writing the merge/deploy order. Trace every changed value into the consuming
+Applications, including a serving chart that inherits a backend values file.
+If production automatically tracks the PR's base branch, treat that branch's
+merge as a production write: finish any prerequisite image rollout and verify
+it on the serving workloads before asking for the GitOps merge. Distinguish a
+new guard that has not yet been enabled from an existing guard being disabled;
+the two require different risk and rollback descriptions. A render-only
+PodTemplate comparison can refute a rollout from this diff, but cannot prove
+that live pods, mounted files, or local disks survived an actual sync.
 
 A part 4 claim that the PR's files "do not reach the production image" or
 "do not change prod behaviour" is a negative claim over every build that can

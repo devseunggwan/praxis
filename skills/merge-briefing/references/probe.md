@@ -153,3 +153,14 @@ HEAD...origin/<base> -- <PR paths> <paths that consume them>` empty), put "merge
 re-approval" in the briefing as the user's choice, with that diff as the
 evidence, instead of updating on your own; when it is not empty, update the
 branch first.
+
+**A conflict in a generated test-duration file (`.test_durations`) on the base
+merge is resolved by data, not by hand.** Load the three index stages
+(`git show :1:/:2:/:3:<file>`), keep the base side (`:3:`) whole and in its own
+key order, append only the keys the branch added (in `:2:`, absent from `:1:`
+and `:3:`), and write with the base's formatting (`indent=4`,
+`ensure_ascii=False`, trailing newline). Then `git diff --stat origin/<base> --
+<file>` must show only the added keys: sorting the keys or escaping non-ASCII
+test ids rewrites the whole file and turns a one-line conflict into a
+five-figure diff the reviewer and the perf-leak carry check both have to wade
+through.
