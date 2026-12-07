@@ -1,12 +1,12 @@
 ---
 name: worktree-merge-cleanup
 description: >
-  Merge a PR from the right worktree and clean up after it: run
-  `gh pr merge --squash` from the base-branch worktree, remove the head
-  worktree only after `MERGED`, use the submodule `--force` path (never
+  Merge a PR from the right worktree and clean up after it: remove the clean
+  head worktree, run `gh pr merge --squash` from the base-branch worktree,
+  delete branches only after `MERGED`, use the submodule `--force` path (never
   `git submodule deinit` a linked worktree: it strips the shared submodule
-  url), guard against the squash-ancestry stale HEAD, and keep each cleanup
-  step its own command.
+  url), guard against the squash-ancestry stale HEAD, and keep each step its
+  own command.
 when_to_use: >
   Triggers on "merge cleanup", "post-merge cleanup", "worktree cleanup",
   "delete-branch merge", "squash-ancestry", "pre-merge worktree", "머지 후 정리",
@@ -41,22 +41,32 @@ keeps only a pointer here; the deterministic `--delete-branch` failure mode is
 additionally enforced structurally by the `merge-gate` (worktree check)
 PreToolUse hook (see [Relationship to enforcement](#relationship-to-enforcement)).
 
-**Default order:** merge without `--delete-branch`, confirm `MERGED`, then
-remove the head worktree and branches. Removing the worktree first (which
-`--delete-branch` requires) loses it when the merge is then blocked or
-interrupted, and cuts off any other session working in it. Run `gh pr merge` as
+**Default order:** record the PR's head branch and 40-character
+`headRefOid`, run the clean and in-use checks in checklist item 2, remove the
+head worktree, merge from the base worktree without `--delete-branch`, and
+delete the branches only after `MERGED`. The worktree check blocks only
+`--delete-branch`, but removing first keeps one order with that check's
+message and runs the clean-check while the PR can still take a commit: work
+found in the worktree after the merge can no longer reach the PR. If the merge
+is then blocked or interrupted, the PR is still open and its branch still
+exists, so restore the worktree from the recorded values before any further
+work on it: `git fetch origin <branch>`, `git worktree add <path> <branch>`,
+and check that `git -C <path> rev-parse HEAD` equals the recorded head (stop
+and report both shas when it does not). Do not remove a worktree another
+session still uses; coordinate with that session first. Run `gh pr merge` as
 its own command, with nothing chained before or after it: a merge gate scores
-the whole command line, so a `git worktree remove ... && gh pr merge` chain gets
-blocked as a unit and neither half runs.
+the whole command line, so a `git worktree remove ... && gh pr merge` chain
+gets blocked as a unit and neither half runs.
 
-**Core principle:** run the post-merge cleanup steps as *separate* Bash calls,
-never collapsed into one `&&`-chain — a git hard error mid-sequence
+**Core principle:** run the pre-merge removal, the merge and the post-merge
+cleanup steps as *separate* Bash calls, never collapsed into one `&&`-chain —
+a git hard error mid-sequence
 short-circuits the chain and its trailing output is easily misread as success.
 
 ## When to Use
 
-- About to merge a PR with `gh pr merge --squash --delete-branch` from an
-  issue-branch worktree.
+- About to merge a PR whose head branch is checked out in an issue-branch
+  worktree (with or without `--delete-branch`).
 - The merge just failed with `fatal: '<base>' is already used by worktree at ...`
   or `cannot delete branch 'X' used by worktree at ...`.
 - After a squash-merge the local feature branch was not deleted
@@ -85,13 +95,13 @@ fatal: 'main' is already used by worktree at /Users/.../<main-worktree>
 ```
 
 1. Confirm the worktree occupying the base branch with `git worktree list`.
-2. **Merge without `--delete-branch`; remove the head worktree only after
-   `gh pr view <N> --json state` reads `MERGED`** (`git worktree remove
-   <issue-worktree-path>`, then the branches, per the unified sequence
-   below). With `--delete-branch` gh deletes the local head branch itself,
-   so the worktree has to go first and is lost when the merge is then
-   blocked; pass the flag only for a worktree no other session uses and a
-   merge nothing can block. If the shell's working
+2. **Remove the clean head worktree before merging; delete its branches only
+   after `gh pr view <N> --json state` reads `MERGED`** (`git worktree remove
+   <issue-worktree-path>`, then the merge, then the branches, per the unified
+   sequence below). Record the PR head and check uncommitted and ignored
+   files, other users and symlinks first (the bullets below). Do not pass
+   `--delete-branch`: deleting the branches yourself after `MERGED` keeps the
+   deletion off a merge call that can still be blocked. If the shell's working
    directory is that worktree, every later shell call fails at its implicit
    `cd` once the directory is gone — run the remove from (or with `-C`) the base
    worktree, and give every following call an explicit working directory
@@ -106,7 +116,7 @@ fatal: 'main' is already used by worktree at /Users/.../<main-worktree>
    worktree, because the failing branch is the *head*, not the base. After
    removal, re-run `git worktree list` to confirm.
    - ⚠️ **The worktree is the agent session's own working folder** (Hermes desktop freezes a chat's cwd at creation; check the runtime `Current working directory` / the turn's workdir): removing it kills the session — every later message fails with "working folder no longer exists" before any model call. Still remove it if the cleanup is approved, but say in the same report that this chat must be moved (desktop **Move to project**) to a live folder before the next message, and name the folder (base worktree or the next issue's worktree).
-   - ⚠️ **Something live may still run from the worktree**: before removing it, check that no symlink points into it (an agent's plugin or skills directory linked to the worktree loads from it: `ls -la <load dir>`; a sibling worktree of the same repo whose `node_modules` or `.venv` is a symlink to this one breaks on removal, so check every registered worktree, wherever it lives: for each path in `git worktree list --porcelain`, run `find <path> -maxdepth 2 -lname '*<worktree dir name>*'`, and give each hit its own install first) and that no process has its cwd there (`lsof -d cwd 2>/dev/null | grep -F "<worktree path>"`, which also catches a subdirectory without the recursive walk of `+D`; `pgrep -fl <worktree path>` matches command lines only and misses a process that merely `cd`'d there). Stop or repoint those first and name them in the report.
+   - ⚠️ **Something live may still run from the worktree**: before removing it, check that no symlink points into it (an agent's plugin or skills directory linked to the worktree loads from it: `ls -la <load dir>`; a sibling worktree of the same repo whose `node_modules` or `.venv` is a symlink to this one breaks on removal, so check every registered worktree, wherever it lives: for each path in `git worktree list --porcelain`, run `find <path> -maxdepth 2 -lname '*<worktree dir name>*'`, and give each hit its own install first) and that no process has its cwd there (`lsof -d cwd 2>/dev/null | grep -F "<worktree path>"`, which also catches a subdirectory without the recursive walk of `+D`; `pgrep -fl <worktree path>` matches command lines only and misses a process that merely `cd`'d there). A registered post-merge verification or watch job that stores the worktree as its working directory breaks the same way when it starts after the merge: repoint it to the base checkout (the job runner's own replace-workdir option) before the removal, so no job can start in between with a missing directory. Stop or repoint those first and name them in the report.
    - ⚠️ **The `codex-review-wrap` companion leaves its app-server broker running with the reviewed worktree as cwd.** Find it (`lsof -a -p <pid> -d cwd` on the `app-server-broker.mjs serve --cwd <worktree>` process) and stop only that pid before removing the worktree — never a broad `pkill`.
    - ⚠️ **Submodule-containing worktree**: plain `git worktree remove` is
      rejected with `fatal: working trees containing submodules cannot be moved
@@ -199,10 +209,11 @@ Covers both sub-cases (worktree conflict + squash-ancestry gap):
 ```bash
 cd <base-worktree-path>
 git switch <base-branch>
-gh pr merge <N> --squash                                   # no --delete-branch
-gh pr view <N> --json state,headRefOid                     # MERGED before any removal
+# Record the PR head and pass the clean/dependency checks in item 2 first.
+git worktree remove <head-worktree-path>                   # separate call before merge
+gh pr merge <N> --squash                                   # separate call; no --delete-branch
+gh pr view <N> --json state,headRefOid                     # MERGED before branch deletion
 git pull origin <base-branch>                              # resolve squash-ancestry gap
-git worktree remove <head-worktree-path>                   # checklist item 2 caveats
 git branch -D <feature-branch>                             # after its tip equals headRefOid
 git push origin --delete <feature-branch>                  # only when delete_branch_on_merge is off
 git worktree list --porcelain \
@@ -266,8 +277,9 @@ does not (and structurally cannot) enforce.
 - The sequence assumes the squash-merge workflow (`--squash`). A merge-commit or
   rebase-merge strategy has different local-branch reachability semantics and is
   out of scope here.
-- Worktree-recovery after an accidental removal is a separate concern (recover
-  via `git worktree add`, never `git clone`).
+- Restoring the worktree after a blocked merge is covered by the default order
+  above. Any other accidental removal is a separate concern (recover via
+  `git worktree add`, never `git clone`).
 - The bulk branch-delete oracle covers branches with a discoverable PR only
   (`gh pr list --search "head:<branch>"` returns a result). A branch pushed to
   a fork, or whose PR/remote was deleted, has no `headRefOid` to compare
