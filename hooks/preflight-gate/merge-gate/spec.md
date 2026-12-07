@@ -132,6 +132,13 @@ a reading, not an execution. `run --pr <URL> --repo <checkout>` does
 unless the reviewer session's `state.db` shows it opened the diff and every
 changed code file.
 
+When GitHub refuses the diff as `too_large` (over 300 files), `--in <checkout>`
+on `prepare` and `commit` builds it locally instead: the checkout's `HEAD` must
+be the PR head, `<base>` is fetched from the PR's base repository into
+`FETCH_HEAD`, and the diff is `<base tip>...<head>` in a fixed format. `run`
+passes its `--repo` checkout as `--in`. Any other `gh pr diff` failure still
+stops the recorder.
+
 ### Limitations
 
 - The record shows the recorder ran on a validated envelope for this head's
