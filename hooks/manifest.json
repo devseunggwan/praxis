@@ -39,7 +39,7 @@
         "session-start"
       ],
       "timeout": 5,
-      "review_by": "2027-01-06",
+      "review_by": "2027-03-07",
       "mode": {
         "state_paths": [
           "PRAXIS_STATE_DIR"
@@ -198,7 +198,7 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-01-06"
+      "review_by": "2027-03-07"
     },
     {
       "name": "rejected-mutation-reconsent-gate",
@@ -580,7 +580,7 @@
       "event": "PreToolUse",
       "matcher": "Edit|NotebookEdit|Write",
       "timeout": 5,
-      "review_by": "2027-01-06",
+      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PROTECTED_PATHS_STRICT",
         "bypass_env": [
@@ -1202,7 +1202,7 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-01-06",
+      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_NEGATIVE_EXISTENCE_GATE",
