@@ -80,8 +80,8 @@ an empty thread list counts only after the same query printed rows on a PR
 known to have threads. Exact commands, the pagination and fork rules:
 [references/probe.md](references/probe.md).
 
-Registering a merge question on an external decision board (Hermes
-`event-bus-pm add --merge-pr …`) **is** the ask: finish this whole step,
+Registering a merge question on an external decision board (a host-side
+question queue) **is** the ask: finish this whole step,
 threads and perf-leak record included, before the registration, not after the
 approval arrives (order and fallout: [references/hermes.md](references/hermes.md)).
 
@@ -122,8 +122,8 @@ a slash-command merge (`/merge force`), confirm that this repo has the bot
 comment merges nothing and the approval, bound to that path, has to be asked
 again for a direct `gh pr merge`. Also read the bot's merge windows (its
 workflow, or its last reply on a recent PR) before asking: a bot can refuse a
-prod merge outside fixed hours (Laplace backend: none 07-11 KST, otherwise
-:11-:27 and :41-:57 each hour) and does not retry on its own, so a comment
+prod merge outside fixed hours (for example, only in set minute ranges each
+hour) and does not retry on its own, so a comment
 posted outside the window spends the turn; post inside it or schedule the
 re-post, and never reach for an exception flag (`window=exception`) the user
 did not approve. Name the slash-command path in the first ask whenever the
@@ -145,11 +145,15 @@ worktree as the control before calling them pre-existing.
 Bring the base in (the update-branch triggers in the probe reference) **before**
 the perf-leak run: the record binds the head, so merging the base afterwards
 voids it and costs a second review round. Exception, checked first: when a
-host-recorded runtime proof (a preview `dag-run` or `screenshot` record) already
-exists on the head and the base overlaps the PR paths by zero (no `CONFLICTING`,
-`git merge-tree` clean), do not catch up even at 3+ commits ahead — the new head
+host-recorded runtime proof (a preview run or a screenshot record) already
+exists on the head and the base touches neither the PR paths nor what they
+depend on (no `CONFLICTING`, `git merge-tree` clean, and `git diff --name-only
+<head>...origin/<base>` names no file the PR's changed code imports, calls,
+loads or is configured by), do not catch up even at 3+ commits ahead — the new head
 voids that record and rebuilding it costs a full preview run; write "base N
-commits ahead, overlap 0" in Risk instead ([references/hermes.md](references/hermes.md)). Then run perf-leak-review on the head
+commits ahead, overlap 0 (dependencies checked)" in Risk instead ([references/hermes.md](references/hermes.md)).
+A clean merge tree is not proof the merged code works: when any base file
+is one the PR depends on, catch up and re-measure on the merged head. Then run perf-leak-review on the head
 you brief (its *Merge gate* commands) and put the row `record_review.py commit`
 (or `run`) prints in the anchor. With
 `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` merge-gate denies a merge whose head has no
@@ -157,9 +161,15 @@ record. Candidates do not block: refute each from the code or list it in part
 5. A moved head needs a new record, but not always a new review: when the head
 moved only by a base merge, run `record_review.py prepare` on the new head and
 `diff -q` its `.diff` against the reviewed head's `.diff`; byte-identical means
-the reviewer already read exactly this PR diff, so `commit` the old record's
+the reviewer already read exactly this PR diff. An identical diff is necessary,
+not sufficient: the base merge can change a callee the diff does not show (an
+eviction or a cache the changed code relies on). Also list the files the base
+merge brought in (`git diff --name-only <reviewed head> <new head>`, minus the
+PR's own paths) and check them against the lifecycle sites the review relied on
+(the files the reviewer read and the callees of the changed code). Only when
+none of them is touched, `commit` the old record's
 `envelope` key (dump it to a file) on the new head and say "carried, diff
-identical" in the anchor row. Any difference needs a real review, except a
+identical, base touched no reviewed site" in the anchor row; otherwise run a fresh review. Any difference needs a real review, except a
 difference confined to a generated data file the base merge re-resolved (a
 test-duration JSON): filter that file's hunk out of both `.diff`s, require the
 rest to be byte-identical, and name the filtered file in the anchor row.
@@ -305,19 +315,25 @@ reaches a Bash call:
 Skill(skill="praxis:worktree-merge-cleanup")
 ```
 
-That skill owns the merge call itself and everything after it — the
-base-worktree call site, the head-worktree removal that `--delete-branch`
-requires, the squash-ancestry stale-HEAD guard, and the no-`&&`-chain rule.
+That skill owns the merge call itself and everything around it — the
+base-worktree call site, the clean head-worktree removal before the merge, the
+squash-ancestry stale-HEAD guard, and the no-`&&`-chain rule.
 Composing the merge command here from memory skips all four, and each one fails
 quietly enough to look like a clean merge.
 
 Pass `--match-head-commit <sha>` on the merge so a head that moved after the briefing fails the merge instead of landing unreviewed commits; pass the **full 40-character** `headRefOid` your Step 1 probe recorded for the briefing, not one re-read after the approval (when `gh pr view <N> --json headRefOid` now differs, re-brief instead of merging); an abbreviated sha fails with `Could not coerce value … to GitObjectID` before anything merges. Copy the 40 characters from the probe output; never extend a short sha from memory: a composed tail fails with `Head branch was modified`, which reads like a moved head and invites a needless re-brief (re-read `headRefOid` to tell the two apart).
 
-Never remove the head worktree before the merge has passed: a blocked or
-interrupted merge leaves the PR open with no worktree, and in a multi-stage
-pipeline a sibling session (verification, review) may be working in that same
-directory, so removing it breaks their run mid-measurement. Merge without
-`--delete-branch` first, confirm `MERGED`, then clean up.
+Follow that skill's order: record the PR's head branch and 40-character head,
+check that the head worktree is clean and that no other session or process
+still uses it, remove it, merge from the base worktree without
+`--delete-branch`, and delete the branches only after `gh pr view <N> --json
+state` reads `MERGED`. A worktree another session (verification, review) is
+still working in is not removed; coordinate with that session first. If the
+merge is then blocked or interrupted, the PR stays open and its branch still
+exists, so restore the worktree from the recorded values before any further
+work on it: `git fetch origin <branch>`, `git worktree add <path> <branch>`,
+and confirm `git -C <path> rev-parse HEAD` equals the recorded head (when it
+does not, stop and report both shas).
 
 The turn closes on three items, not one: **approval answered · cleanup skill
 loaded · merge executed through it.** If approval does not come, stop — there

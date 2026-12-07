@@ -156,11 +156,16 @@ branch first.
 
 **A conflict in a generated test-duration file (`.test_durations`) on the base
 merge is resolved by data, not by hand.** Load the three index stages
-(`git show :1:/:2:/:3:<file>`), keep the base side (`:3:`) whole and in its own
-key order, append only the keys the branch added (in `:2:`, absent from `:1:`
-and `:3:`), and write with the base's formatting (`indent=4`,
-`ensure_ascii=False`, trailing newline). Then `git diff --stat origin/<base> --
-<file>` must show only the added keys: sorting the keys or escaping non-ASCII
+(`git show :1:/:2:/:3:<file>`), start from the base side (`:3:`) in its own
+key order, and apply the branch's own changes relative to the merge-base: set
+every key whose value differs between `:1:` and `:2:` (a refreshed timing) to
+its `:2:` value, delete every key present in `:1:` and absent from `:2:` (a
+removed test), and append the keys the branch added (in `:2:`, absent from
+`:1:` and `:3:`) at the end; base keys the branch did not touch keep their base
+value. Write with the base's formatting (`indent=4`,
+`ensure_ascii=False`, trailing newline). Then `git diff origin/<base> --
+<file>` must show only those changed, removed and added keys: sorting the keys or escaping non-ASCII
 test ids rewrites the whole file and turns a one-line conflict into a
 five-figure diff the reviewer and the perf-leak carry check both have to wade
-through.
+through. The same rule is the 3-way resolution the conflict row in
+[failure-modes.md](failure-modes.md) describes.
