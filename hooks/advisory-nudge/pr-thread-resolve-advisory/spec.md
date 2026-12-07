@@ -172,8 +172,8 @@ never be consumed as "nothing unresolved".
 
 ## How the branch is resolved
 
-The `git push` argv parsing is shared with `advisory-nudge/push-remote-ref-verify`
-via `_lib/_git_push_target.py` (`resolve_push_target`), which honours global
+The `git push` argv parsing lives in `_lib/_git_push_target.py`
+(`resolve_push_target`), which honours global
 `git -C <dir>`, value-taking flags, `local:remote` refspecs, `HEAD`, and bare
 pushes resolved through `@{upstream}`. Anything it cannot parse confidently
 returns `None` and this hook stays silent — a wrong branch name would produce a

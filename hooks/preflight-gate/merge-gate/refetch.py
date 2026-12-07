@@ -405,7 +405,7 @@ def main() -> int:
 
     # Strict only on the documented `=1` value, matching the dominant
     # codebase convention (merge-menu-review-options-advisory,
-    # destructive-bash-guard, protected-paths-guard, push-remote-ref-verify).
+    # destructive-bash-guard, protected-paths-guard).
     strict_set = os.environ.get(_STRICT_ENV, "").strip() == "1"
 
     # A reason GitHub has not finished computing is not grounds for a hard

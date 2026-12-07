@@ -27,7 +27,8 @@ session**. One accepted menu costs more than the block it got around.
 [`docs/hook/RULE-BACKSTOP-GAPS.md`](../../../docs/hook/RULE-BACKSTOP-GAPS.md)
 gap #4 measured this on 2026-08-15 by replaying every hook against a
 synthesized transcript. All three lanes were silent. Issue #1337 closed the
-follow-up-write lane (`settings-path-advisory`, PreToolUse(Edit|Write)). The
+follow-up-write lane (`settings-path-advisory`, PreToolUse(Edit|Write)); #1685
+removed that hook, so that lane is open again. The
 **prose lane** and the **menu lane** stayed open — that is issue #1009, and
 issue #1338 is the proposal to close them.
 

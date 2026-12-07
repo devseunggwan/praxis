@@ -711,9 +711,9 @@ def main() -> int:
         return _advise(
             "content commit → oh-my-claudecode:code-reviewer (MANDATORY)",
             "no code-reviewer agent call in this session "
-            "(model-routing-advisory/spec.md 'Deliver' table).\n"
+            "(docs/skill-agent-routing.md 'Deliver' table).\n"
             "    이 세션에서 code-reviewer 에이전트 호출 0건 "
-            "(model-routing-advisory/spec.md 'Deliver' 표).",
+            "(docs/skill-agent-routing.md 'Deliver' 표).",
         )
 
     if facts.open_pr_scan:

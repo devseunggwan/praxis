@@ -295,7 +295,7 @@ of the read, so that path spawns nothing at all.
 
 The working directory comes from the PreToolUse payload's `cwd` field, with
 an `os.getcwd()` fallback — the same read every sibling that needs a
-directory performs (`gh-label-verify`, `anchor-comment-gate`,
+directory performs (`anchor-comment-gate`,
 `path-probe-gate`). A leading bare `cd <path>` segment updates it before the
 later segments are inspected, so `cd <worktree> && gh issue create ...`
 resolves in the worktree rather than in the session's cwd. `GH_REPO`

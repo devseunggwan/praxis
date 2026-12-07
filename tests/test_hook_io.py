@@ -192,10 +192,8 @@ EXPECTED_MIGRATED = {
     "commit-title-length-check",
     "cross-boundary-preflight",
     "gh-flag-verify",
-    "gh-json-validator",
     "pre-edit-protected-branch-guard",
     "merge-gate/approval",
-    "session-intent",
     "side-effect-scan",
     "verify-commit-flag-override",
 }

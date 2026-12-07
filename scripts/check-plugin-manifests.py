@@ -1184,14 +1184,12 @@ def main() -> int:
     # Rule 4 — completion-verify Stop ordering
     # ------------------------------------------------------------------
     expected_stop = ["completion-verify",
-                     "completion-signal-gate", "readonly-verify-deferral-gate",
+                     "completion-signal-gate",
                      "merge-gate", "runtime-state-claim-gate",
                      "negative-existence-verdict-gate",
                      "bypass-route-signal",
                      "artifact-verdict-evidence-gate",
-                     "pr-report-destination-gate",
                      "pr-claim-mutation-gate",
-                     "pr-anchor-existence-gate",
                      "proposal-premise-gate",
                      "prose-option-menu-advisory",
                      "early-stop-advisory",

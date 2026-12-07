@@ -491,7 +491,8 @@ can miss a note without error.
   assistant text since the previous tool call.
 - `hooks/preflight-gate/merge-gate/briefing.py:538` —
   `_assistant_text`, assistant text across an index range.
-- `hooks/completion-verify/pr-report-destination-gate/impl.py:247` —
+- `hooks/completion-verify/pr-report-destination-gate/impl.py:247` (removed
+  in #1685) —
   `_reduce_event`, the PR numbers named in each event's `text` blocks.
 - `hooks/completion-verify/runtime-state-claim-gate/impl.py:330` —
   `_event_verdict_mentions`, the verdict claims each prior assistant event
@@ -533,7 +534,7 @@ non-empty `thinking` field (and their `stop_reason`), and the `text` blocks by
 `stop_reason`. By default it skips assistant lines with `isSidechain: true`
 (subagent output) and reports the count as `sidechain lines skipped`, matching
 the `isSidechain` filter seven of the eight readers above apply
-(`pr-report-destination-gate` does not); pass `--include-sidechain` to count
+(`pr-report-destination-gate`, removed in #1685, did not); pass `--include-sidechain` to count
 them too. A missing or `null` `stop_reason` is folded into a `none` key in
 both `stop_reason` breakdowns. A per-line inspection command (no aggregation;
 whitespace-only thinking counts as non-empty; string content yields no blocks;

@@ -102,20 +102,30 @@ def _prompt_payload(user_message) -> dict:
     return {"hook_event_name": "pre_llm_call", "session_id": "s1", "extra": {"user_message": user_message}}
 
 
-def test_prompt_gates_run_on_an_image_attached_prompt(tmp_path):
-    """session-intent records a read-intent opener; it must see the text beside the image."""
-    intent = tmp_path / "intent.json"
-    payload = dict(_prompt_payload(_with_image("두 PR을 비교해줘")), cwd=str(tmp_path))
-    base._bridge(payload, tmp_path, {"PRAXIS_SESSION_INTENT_FILE": str(intent)})
-    assert intent.is_file()
-    assert json.loads(intent.read_text())["read_intent_anchored"] is True
+def _prompts_seen(monkeypatch, user_message) -> list[str]:
+    """The `prompt` each UserPromptSubmit group receives from `pre_llm_call`."""
+    bridge = _load("praxis_hermes_bridge_for_multimodal", base.BRIDGE)
+    seen: list[str] = []
+
+    def record(event, _matcher, payload):
+        if event == "UserPromptSubmit":
+            seen.append(payload["prompt"])
+        return 0, "", "", []
+
+    monkeypatch.setattr(bridge, "_run", record)
+    bridge.pre_llm_call(_prompt_payload(user_message))
+    return seen
 
 
-def test_plain_prompt_control(tmp_path):
-    intent = tmp_path / "intent.json"
-    payload = dict(_prompt_payload("두 PR을 비교해줘"), cwd=str(tmp_path))
-    base._bridge(payload, tmp_path, {"PRAXIS_SESSION_INTENT_FILE": str(intent)})
-    assert json.loads(intent.read_text())["read_intent_anchored"] is True
+def test_prompt_gates_run_on_an_image_attached_prompt(monkeypatch):
+    """Prompt gates must see the text beside the image."""
+    seen = _prompts_seen(monkeypatch, _with_image("두 PR을 비교해줘"))
+    assert seen and all(prompt == "두 PR을 비교해줘" for prompt in seen)
+
+
+def test_plain_prompt_control(monkeypatch):
+    seen = _prompts_seen(monkeypatch, "두 PR을 비교해줘")
+    assert seen and all(prompt == "두 PR을 비교해줘" for prompt in seen)
 
 
 def test_missing_prompt_runs_nothing(tmp_path):
@@ -152,10 +162,8 @@ def test_only_text_parts_are_read():
     assert hermes.content_text(parts) == "shown\nuntyped"
 
 
-def test_image_only_or_odd_prompt_runs_no_prompt_gate(tmp_path):
-    intent = tmp_path / "intent.json"
-    env = {"PRAXIS_SESSION_INTENT_FILE": str(intent)}
+def test_image_only_or_odd_prompt_runs_no_prompt_gate(tmp_path, monkeypatch):
     image_only = [{"type": "image_url", "image_url": {"url": "data:x"}}]
     for odd in (image_only, {"role": "user"}, 5):
-        assert base._bridge(dict(_prompt_payload(odd), cwd=str(tmp_path)), tmp_path, env) == {}
-    assert not intent.exists()
+        assert base._bridge(dict(_prompt_payload(odd), cwd=str(tmp_path)), tmp_path) == {}
+        assert _prompts_seen(monkeypatch, odd) == []

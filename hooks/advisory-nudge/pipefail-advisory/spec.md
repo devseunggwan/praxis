@@ -50,8 +50,7 @@ pipe chain. Predicate 2's criteria are in
    - `git` subcommand in `{commit, push, merge, rebase, cherry-pick,
      revert}` (mirrors `side-effect-scan`'s `git-commit` / `git-push`
      categories).
-   - `gh <object> <verb>` where verb is mutating for that object
-     (mirrors `session-intent`'s `GH_MUTATING_VERBS`): `issue
+   - `gh <object> <verb>` where verb is mutating for that object: `issue
      {close,comment,create,edit,delete,reopen,lock,unlock,transfer}`,
      `pr {create,comment,edit,merge,close,reopen,ready,review}`,
      `release {create,edit,delete,upload}`, `label

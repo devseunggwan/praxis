@@ -34,7 +34,6 @@ def _load(name: str, rel: str) -> ModuleType:
 
 cited = _load("cited_rule_gate", "advisory-nudge/cited-rule-gate")
 momentum = _load("merge_gate_briefing", "preflight-gate/merge-gate/briefing.py")
-pr_report = _load("pr_report_destination_gate", "completion-verify/pr-report-destination-gate")
 runtime_claim = _load("runtime_state_claim_gate", "completion-verify/runtime-state-claim-gate")
 
 SHAPES = ("text", "thinking")
@@ -103,21 +102,6 @@ class TestMomentumAssistantText:
     def test_blank_thinking_adds_nothing(self):
         events = _blank_thinking()
         assert momentum._assistant_text(events, 0, len(events)) == ""
-
-
-class TestPrReportContext:
-    @pytest.mark.parametrize("shape", SHAPES)
-    def test_pr_named_in_note_is_context(self, shape):
-        state = pr_report._new_state()
-        for ev in _note(shape, "Opened https://github.com/o/r/pull/1234 for review."):
-            pr_report._reduce_event(state, ev)
-        assert state["context_prs"] == {"1234"}
-
-    def test_blank_thinking_adds_nothing(self):
-        state = pr_report._new_state()
-        for ev in _blank_thinking():
-            pr_report._reduce_event(state, ev)
-        assert state["context_prs"] == set()
 
 
 class TestRuntimeClaimMentions:

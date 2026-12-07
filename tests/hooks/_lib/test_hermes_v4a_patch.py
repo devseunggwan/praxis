@@ -150,28 +150,3 @@ def test_a_patch_hermes_rejects_becomes_no_call():
     """Hermes applies nothing from a patch with a parse error."""
     no_hunk = _v4a("*** Update File: a.py\n*** Update File: b.py\n-1\n+2")
     assert hermes.claude_calls("patch", no_hunk) == []
-
-
-def _memory_payload(args: dict, memory_dir: Path) -> dict:
-    return {"hook_event_name": "pre_tool_call", "tool_name": "patch", "tool_input": args,
-            "session_id": "", "cwd": str(memory_dir), "extra": {"tool_call_id": "p1"}}
-
-
-def test_deleting_a_memory_entry_is_not_read_as_an_empty_write(tmp_path):
-    """memory-distillation-fields-gate checks Write content for frontmatter; a delete
-    must not reach it as a Write of nothing."""
-    memory = tmp_path / "memory"
-    memory.mkdir()
-    entry = memory / "feedback_x.md"
-    entry.write_text("---\nname: x\n---\nbody\n")
-    env = {"PRAXIS_MEMORY_DIR": str(memory)}
-    def memory_gate(response: dict) -> bool:
-        return "MEMORY DISTILLATION" in str(response.get("message", ""))
-
-    # Control: a Write of nothing to the same entry is what the gate blocks.
-    empty_write = {"hook_event_name": "pre_tool_call", "tool_name": "write_file",
-                   "tool_input": {"path": str(entry), "content": ""}, "session_id": "",
-                   "cwd": str(memory), "extra": {"tool_call_id": "w1"}}
-    assert memory_gate(base._bridge(empty_write, tmp_path, env))
-    delete = _v4a(f"*** Delete File: {entry}")
-    assert not memory_gate(base._bridge(_memory_payload(delete, memory), tmp_path, env))

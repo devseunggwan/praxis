@@ -276,7 +276,6 @@ Single-command asks receive no suffix.
 | Hook | Scope | Overlap |
 | --- | --- | --- |
 | `side-effect-scan` | generic collateral-side-effect verbs | Complementary — that gate asks about the verb class; this one asks about a specific target the user already refused |
-| `session-intent` | undeclared mutation pivot within a session | Complementary — intent declaration vs. standing refusal |
 | `block-ask-end-option` | `AskUserQuestion` option shape | Upstream of the same event; this hook reads the *rejection* of such a question, not its authoring |
 
 ### Tests

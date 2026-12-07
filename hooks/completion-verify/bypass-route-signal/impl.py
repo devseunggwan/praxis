@@ -10,7 +10,8 @@ file out of the guarded path. The user saying yes to an agent-originated route
 widens the guard permanently, which is why the line sits at who proposed it.
 
 Gap #4 was measured silent on all three lanes on 2026-08-15. Issue #1337 closed
-the follow-up-write lane (`settings-path-advisory`, PreToolUse(Edit|Write)).
+the follow-up-write lane (`settings-path-advisory`, PreToolUse(Edit|Write));
+#1685 removed that hook, so the lane is open again.
 The prose and menu lanes stayed open. This hook is the prose lane's **meter**,
 not its gate.
 

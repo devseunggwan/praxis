@@ -106,18 +106,6 @@
       }
     },
     {
-      "name": "session-intent",
-      "role": "preflight-gate",
-      "event": "UserPromptSubmit",
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "state_paths": [
-          "PRAXIS_SESSION_INTENT_FILE"
-        ]
-      }
-    },
-    {
       "name": "memory-hint",
       "role": "advisory-nudge",
       "event": "PreToolUse",
@@ -528,41 +516,6 @@
       }
     },
     {
-      "name": "gh-label-verify",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "hosts": [
-        "claude",
-        "codex"
-      ],
-      "timeout": 15,
-      "review_by": "2027-01-06",
-      "mode": {
-        "state_paths": [
-          "PRAXIS_GH_LABEL_CACHE_PATH",
-          "PRAXIS_GH_LABEL_CACHE_TTL_SEC"
-        ]
-      }
-    },
-    {
-      "name": "gh-json-validator",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "hosts": [
-        "claude",
-        "codex"
-      ],
-      "timeout": 15,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_GH_JSON_BYPASS"
-        ]
-      }
-    },
-    {
       "name": "cli-flag-incompat-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
@@ -648,20 +601,6 @@
       }
     },
     {
-      "name": "settings-path-advisory",
-      "role": "advisory-nudge",
-      "event": "PreToolUse",
-      "matcher": "Edit|Write",
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "strict_env": "PRAXIS_SETTINGS_PATH_STRICT",
-        "bypass_env": [
-          "PRAXIS_HOOK_BYPASS_SETTINGS_PATH"
-        ]
-      }
-    },
-    {
       "name": "bash-worktree-existence-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
@@ -728,39 +667,6 @@
       }
     },
     {
-      "name": "model-routing-advisory",
-      "role": "advisory-nudge",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "hosts": [
-        "claude"
-      ],
-      "requires": [
-        "cmux"
-      ],
-      "timeout": 10,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_SKIP_MODEL_ROUTING"
-        ]
-      }
-    },
-    {
-      "name": "push-remote-ref-verify",
-      "role": "advisory-nudge",
-      "event": "PostToolUse",
-      "matcher": "Bash",
-      "timeout": 15,
-      "review_by": "2027-01-06",
-      "mode": {
-        "strict_env": "PRAXIS_PUSH_VERIFY_STRICT",
-        "bypass_env": [
-          "PRAXIS_PUSH_VERIFY_BYPASS"
-        ]
-      }
-    },
-    {
       "name": "pr-thread-resolve-advisory",
       "role": "advisory-nudge",
       "event": "PostToolUse",
@@ -789,13 +695,6 @@
           "PRAXIS_SKIP_COMMIT_FLAG_CHECK"
         ]
       }
-    },
-    {
-      "name": "session-intent",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "timeout": 5
     },
     {
       "name": "output-block-falsify-advisory",
@@ -836,24 +735,6 @@
       "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PERSONAL_LEAK_STRICT"
-      }
-    },
-    {
-      "name": "version-bump-evidence-check",
-      "role": "advisory-nudge",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "hosts": [
-        "claude",
-        "codex"
-      ],
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "strict_env": "PRAXIS_VERSION_BUMP_STRICT",
-        "bypass_env": [
-          "PRAXIS_VERSION_BUMP_BYPASS"
-        ]
       }
     },
     {
@@ -961,19 +842,6 @@
       }
     },
     {
-      "name": "block-child-repo-issue-create",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_HOOK_BYPASS_HUB_ENFORCE"
-        ]
-      }
-    },
-    {
       "name": "memory-hint",
       "role": "advisory-nudge",
       "event": "PreToolUse",
@@ -1019,22 +887,6 @@
       }
     },
     {
-      "name": "memory-distillation-fields-gate",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Write",
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_HOOK_BYPASS_MEMORY_FIELDS"
-        ],
-        "state_paths": [
-          "PRAXIS_MEMORY_DIR"
-        ]
-      }
-    },
-    {
       "name": "worktree-edit-gate",
       "role": "preflight-gate",
       "event": "PreToolUse",
@@ -1075,24 +927,6 @@
         "strict_env": "PRAXIS_PATH_PROBE_STRICT",
         "bypass_env": [
           "PRAXIS_PATH_PROBE_SKIP"
-        ]
-      }
-    },
-    {
-      "name": "exclusion-probe-gate",
-      "role": "advisory-nudge",
-      "event": "PreToolUse",
-      "matcher": "Edit|Write",
-      "hosts": [
-        "claude",
-        "codex"
-      ],
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "strict_env": "PRAXIS_EXCLUSION_PROBE_STRICT",
-        "bypass_env": [
-          "PRAXIS_EXCLUSION_PROBE_SKIP"
         ]
       }
     },
@@ -1362,13 +1196,6 @@
       "timeout": 10
     },
     {
-      "name": "readonly-verify-deferral-gate",
-      "role": "completion-verify",
-      "event": "Stop",
-      "timeout": 10,
-      "review_by": "2027-01-06"
-    },
-    {
       "name": "merge-gate",
       "role": "preflight-gate",
       "event": "Stop",
@@ -1436,18 +1263,6 @@
       }
     },
     {
-      "name": "pr-report-destination-gate",
-      "role": "completion-verify",
-      "event": "Stop",
-      "timeout": 10,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_HOOK_BYPASS_PR_REPORT_DESTINATION_GATE"
-        ]
-      }
-    },
-    {
       "name": "pr-claim-mutation-gate",
       "role": "completion-verify",
       "event": "Stop",
@@ -1457,19 +1272,6 @@
         "bypass_env": [
           "PRAXIS_PR_CLAIM_BYPASS",
           "PRAXIS_PR_CLAIM_ADVISORY"
-        ]
-      }
-    },
-    {
-      "name": "pr-anchor-existence-gate",
-      "role": "completion-verify",
-      "event": "Stop",
-      "timeout": 10,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_PR_ANCHOR_BYPASS",
-          "PRAXIS_PR_ANCHOR_ADVISORY"
         ]
       }
     },

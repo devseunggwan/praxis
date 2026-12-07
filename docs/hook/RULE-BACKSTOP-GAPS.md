@@ -99,6 +99,9 @@ carries the ranking: #4 is a HIGH-cost row sitting after the LOW-MED #3.
   measured as written for the prose and menu lanes, which this does not
   touch. `ConfigChange` was not used: a blocked change there surfaces no
   message to the user or to Claude (hooks reference, read 2026-09-06).
+  **Reopened:** #1685 removed `settings-path-advisory` after the 2026-12
+  sunset re-audit recorded no advisory in 2,280 sessions, so this lane has no
+  hook again.
 - **Gap #4, prose and menu lanes → prose containment, deliberately no hook** ([#1009](https://github.com/devseunggwan/praxis/issues/1009)):
   the decided fix is [`ETHOS.md`](../../ETHOS.md#key-principles) principle 5,
   not a new hook. A structural detector would have to separate a relayed
