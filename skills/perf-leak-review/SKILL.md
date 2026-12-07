@@ -247,7 +247,8 @@ from an empty diff says nothing about the reviewer.
 
 This step needs the `Agent` tool. Under Hermes Agent the equivalent is
 `delegate_task` with a goal that names the brief's path and the two resolved
-paths and tells the child to read the brief and return only its envelope; the
+paths, carries the numbered `REQUIRED reading (read_file each, full file)`
+list of Step 3, and tells the child to read the brief and return only its envelope; the
 child returned a bare (unfenced) envelope that the validator accepted. When
 the call runs in the background (it returns at once and the result arrives as
 a later message), end the turn after dispatching; when it returns the result
