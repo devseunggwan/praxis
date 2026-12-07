@@ -69,7 +69,10 @@ Reference map — load only when the step runs:
   unasked only tests you added; report prunable tests a bot pushed or the
   base merge kept in the same table and ask before dropping them.
 - Run the matrix as a background script that writes per-mutant JSON and
-  restores each source from `git show HEAD:<f>`; invoke the venv's pytest from
+  restores each source from `git show HEAD:<f>`; keep the harness, its JSON
+  and the scan scripts in a task directory that is not pruned automatically
+  (an idle scratch directory can vanish, and the next revision then cannot
+  re-run the probe its anchor cites); invoke the venv's pytest from
   a shell, not from a notebook-kernel subprocess — the kernel's inherited
   interpreter env can make conftest imports fail (`pydantic_core` /
   `ArgsKwargs` ImportError) and the pipeline reports zero collected ids.

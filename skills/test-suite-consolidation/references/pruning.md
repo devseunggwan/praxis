@@ -748,7 +748,10 @@ In the user's language, in chat:
    case cut, a rewritten vacuous test, any production fix) in one scratch
    script: apply each mutation only when the file equals HEAD, run the
    survivor, restore, and confirm `git diff --quiet -- <f>`. Grade those rows
-   PASS and leave the rest Unverified.
+   `PASS(mock)` and leave the rest Unverified. Mutation, CI-pass, lint and
+   never-run-now-passes rows are harness evidence, never `PASS(live)`, even
+   when they ran on real CI; `PASS(live)` is only for a run of the shipped
+   code in its runtime (a deployed service, a preview run of the job).
 9. "Apply all of it" after an audit that listed a trade-off item (seed
    count, sample size) is approval to apply it. Choose the parameter yourself,
    state it in the PR body, and mutation-check that the reduced set still
