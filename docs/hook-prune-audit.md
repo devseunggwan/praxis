@@ -596,3 +596,25 @@ Instructions Are Not Downstream of Self-Imposed Verification* →
 *CLI Binary Verification*, *Scope Discipline* and *Cross-boundary repo writes*
 name removed hooks next to ones that stay. Those tokens live in the rule
 file, not here; this PR does not change them.
+
+### `bypass-route-signal` re-audit (2026-12-08)
+
+Its `review_by` (2026-12-08) came due while this PR was open, and the
+maintainer chose to settle it here. Same data source and rule as above,
+both reports re-taken on 2026-12-08:
+
+| Hook | G | Claude Code ledger | Hermes ledger | Axis | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `bypass-route-signal` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 n/a | **keep** - observe-only: no escalation path |
+
+It is a `Stop` hook, so the Hermes bridge does not run it and it has no
+Hermes row. Its spec defines it as a frequency meter that "never blocks,
+never emits a decision the model can read, and never tells the user
+anything", the same case as `bypass-telemetry` under rule 3, so zero
+escalations is the designed output. The meter's own output is the
+`bypass-route-events-*` family: 3 records in the window (files dated
+2026-11-09, 2026-11-26 and 2026-12-02 in `~/.praxis/telemetry`), so it is
+recording. Whether those counts justify the prompt hook of issue #1338 is
+that issue's decision, not this audit's.
+
+New `review_by`: `2027-03-08` (2026-12-08 plus 90 days, the keep rule).

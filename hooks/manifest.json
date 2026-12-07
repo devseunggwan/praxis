@@ -1215,7 +1215,7 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2026-12-08",
+      "review_by": "2027-03-08",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_ROUTE_SIGNAL"
