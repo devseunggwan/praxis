@@ -153,3 +153,41 @@ HEAD...origin/<base> -- <PR paths> <paths that consume them>` empty), put "merge
 re-approval" in the briefing as the user's choice, with that diff as the
 evidence, instead of updating on your own; when it is not empty, update the
 branch first.
+
+## Base catch-up and head-bound records
+
+Records that bind a head (the perf-leak record, host evidence, a runtime
+proof such as a preview run or a screenshot record, the anchor's first line)
+are void once a base merge moves the head. Order the work so the catch-up
+comes first, and use the two rules below when it does not.
+
+**Runtime-proof exception.** When a recorded runtime proof already exists on
+the head, do not catch up even at 3+ base commits ahead if all of these hold:
+no `CONFLICTING`; `git merge-tree --write-tree HEAD origin/<base>` is clean;
+`git diff --name-only <head>...origin/<base>` names no PR path and no file the
+PR's changed code imports, calls, loads or is configured by; and the PR's
+related tests pass on the prospective merged tree (a scratch worktree at the
+head, `git merge --no-edit origin/<base>` there, the tests, then remove it). A
+clean merge tree alone is not proof that the merged code works: the base can
+add a caller of something the PR changes, which no dependency list of the PR
+shows, so the merged-tree run is required. Write "base N commits ahead,
+overlap 0 (dependencies checked), merged-tree tests passed" in part 4. When any
+base file is one the PR depends on, or the merged-tree run fails or cannot be
+done, catch up and re-measure on the merged head.
+
+**Carrying a review across a base-only head move.** When the head moved only
+by a base merge, run `record_review.py prepare` on the new head and `diff -q`
+its `.diff` against the reviewed head's `.diff`. A byte-identical diff means
+the reviewer already read exactly this PR diff, but it is necessary, not
+sufficient: the base merge can change a callee the diff does not show (an
+eviction or a cache the changed code relies on). List the files the base merge
+brought in (`git diff --name-only <reviewed head> <new head>`, minus the PR's
+own paths) and check them against the lifecycle sites the review relied on
+(the files the reviewer read and the callees of the changed code). Only when
+none of them is touched, `commit` the old record's `envelope` key (dumped to a
+file) on the new head and write "carried, diff identical, base touched no
+reviewed site" in the anchor row. Any other difference needs a fresh review,
+except a difference confined to a generated data file the base merge
+re-resolved (a test-duration JSON): filter that file's hunk out of both
+`.diff`s, require the rest to be byte-identical, and name the filtered file in
+the anchor row.

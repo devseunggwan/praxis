@@ -88,11 +88,27 @@ cut, and re-probe live before answering "did you check?". The table of merge
 states, the semantic-overlap check and when to `update-branch` are in the same
 reference.
 
-Run perf-leak-review on the head you brief (its *Merge gate* commands) and put
-the row `record_review.py commit` (or `run`) prints in the anchor. With
+Bring the base in (the update-branch triggers in the probe reference)
+**before** the perf-leak run, not after it: the record binds the head, so a
+base merge after it voids the record and costs a second review. After the base
+comes in, run the PR's full test suite, not only its own tests: a clean
+auto-merge can keep a PR line that references a symbol the base deleted, and
+the failure shows up in test files the PR never touched. When failures appear,
+run the same files on a clean base worktree as the control before calling them
+pre-existing. A head that already carries a recorded runtime proof (a preview
+run, a screenshot record) may skip the catch-up only under the exception in
+[references/probe.md](references/probe.md#base-catch-up-and-head-bound-records).
+
+Then run perf-leak-review on the head you brief (its *Merge gate* commands) and
+put the row `record_review.py commit` (or `run`) prints in the anchor. With
 `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` merge-gate denies a merge whose head has no
 record. Candidates do not block: refute each from the code or list it in part
-5. A moved head needs a new run.
+5. A moved head needs a new record; when it moved only by a base merge, the
+same reference says when the earlier review carries over. Re-count the
+base-ahead commits at the ask itself, not only when work started: a busy base
+gains 3+ commits within an hour, and each catch-up moves the head and voids
+every head-bound record (perf-leak, host evidence, the anchor's first line), so
+catch up first and re-record after it.
 
 ### Step 2: Grade every finding on all three surfaces
 
