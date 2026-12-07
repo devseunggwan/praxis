@@ -455,7 +455,9 @@ Claude Code. A `clarify`
 answer is written as Claude's `"<question>"="<answer>"` result text, and any
 other tool result whose JSON carries a truthy `error` (a gate block) or a
 non-zero `exit_code` is marked `is_error`, as Claude Code marks a failed or
-denied call. `state.db` is Hermes-internal; an
+denied call. The JSON is the tool's own envelope at the start of the row:
+notes Hermes appends after a blank line (a subdirectory's context file, LSP
+diagnostics, a tool-loop warning) do not hide it. `state.db` is Hermes-internal; an
 unreadable or changed schema leaves the transcript empty, which the
 transcript-reading gates already treat as fail-open. Any other error while
 building it does the same, so the gates that do not read it still run.

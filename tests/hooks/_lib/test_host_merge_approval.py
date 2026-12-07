@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -25,6 +26,7 @@ sys.path.insert(0, str(REPO_ROOT / "tests" / "fixtures"))
 # so importing the generator must not leave a __pycache__ there.
 _saved_dont_write = sys.dont_write_bytecode
 sys.dont_write_bytecode = True
+import _hermes  # noqa: E402
 import _host_merge_approval as host  # noqa: E402
 import merge_gate_fixtures as fx  # noqa: E402
 sys.dont_write_bytecode = _saved_dont_write
@@ -309,6 +311,59 @@ def test_ref_spent_on_a_merge_that_failed_is_freed(env, tmp_path):
     assert _decision(_run(MOMENTUM, env, later, tool_use_id="t2")) is None
     third = _run(MOMENTUM, env, later, tool_use_id="t3")
     assert _decision(third) == "deny", "the retry spent it again"
+
+
+def _hermes_transcript(tmp_path: Path, merge_result: str) -> Path:
+    """The relayed-answer session as Hermes stores it, with merge call `m1`
+    answered by `merge_result`, rendered by the bridge's transcript sync."""
+    def call(cid: str, command: str) -> str:
+        return json.dumps([{"id": cid, "type": "function", "function": {
+            "name": "terminal", "arguments": json.dumps({"command": command, "workdir": "/w/r"})}}])
+
+    db = tmp_path / "state.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, "
+                 "tool_call_id TEXT, tool_calls TEXT, tool_name TEXT, active INTEGER DEFAULT 1)")
+    conn.executemany(
+        "INSERT INTO messages (id, session_id, role, content, tool_call_id, tool_calls, tool_name) "
+        "VALUES (?, 's1', ?, ?, ?, ?, ?)", [
+            (1, "user", "prepare o/r#999 for merge", None, None, None),
+            (2, "assistant", "", None, call("c1", "gh pr checks 999 --repo o/r"), None),
+            (3, "tool", json.dumps({"output": "all checks passing", "exit_code": 0, "error": None}),
+             "c1", None, "terminal"),
+            (4, "assistant", BRIEFING, None, None, None),
+            (5, "user", "[host notice] An answer for your question arrived in another channel. "
+                        "Read it there before you continue.", None, None, None),
+            (6, "assistant", "", None, call("m1", MERGE), None),
+            (7, "tool", merge_result, "m1", None, "terminal"),
+        ])
+    conn.commit()
+    conn.close()
+    out = _hermes.sync_transcript("s1", tmp_path / "hermes-transcripts", db)
+    assert out is not None
+    return out
+
+
+def test_ref_spent_on_a_call_a_hermes_hook_blocked_is_freed(env, tmp_path):
+    """A Hermes hook blocked the released call, and Hermes appended a context
+    file it found under the call's workdir to that result: nothing merged, so
+    the retry releases on the same approval."""
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    blocked = (json.dumps({"error": "[sibling-hook] read the contract map first"})
+               + "\n\n[Subdirectory context discovered: r/CLAUDE.md]\n# Repo rules")
+    later = _hermes_transcript(tmp_path, blocked)
+    assert _decision(_run(MOMENTUM, env, later, tool_use_id="t2")) is None
+    assert _decision(_run(MOMENTUM, env, later, tool_use_id="t3")) == "deny", "the retry spent it again"
+
+
+def test_ref_spent_on_a_hermes_merge_that_ran_stays_spent(env, tmp_path):
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    merged = (json.dumps({"output": "merged", "exit_code": 0, "error": None})
+              + "\n\n[Subdirectory context discovered: r/CLAUDE.md]\n# Repo rules")
+    again = _run(MOMENTUM, env, _hermes_transcript(tmp_path, merged), tool_use_id="t2")
+    assert _decision(again) == "deny"
 
 
 def test_failed_call_frees_the_ref_only_in_its_own_session(env, tmp_path):

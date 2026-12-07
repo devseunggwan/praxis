@@ -180,6 +180,18 @@ def test_sync_fails_open_without_a_usable_database(tmp_path):
     (json.dumps({"output": "merged", "exit_code": 0, "error": None}), False),
     (json.dumps({"output": "", "exit_code": True}), False),               # a bool is not an exit status
     ("not json", False),
+    # Hermes appends notes after the tool returns, after a blank line; the
+    # envelope before them still says whether the call failed.
+    (json.dumps({"error": "[sibling-hook] blocked"})
+     + "\n\n[Subdirectory context discovered: repo/CLAUDE.md]\n# Repo rules", True),
+    (json.dumps({"output": "", "exit_code": 1, "error": None})
+     + "\n\nLSP diagnostics introduced by this edit:\n- E1", True),
+    (json.dumps({"error": "blocked"}) + "\n\n[Tool loop warning: same_tool_failure]", True),
+    (json.dumps({"output": "merged", "exit_code": 0, "error": None})
+     + "\n\n[Subdirectory context discovered: repo/AGENTS.md]\n{\"error\": \"x\"}", False),
+    (json.dumps({"error": "blocked"}) + "glued", False),     # not a note Hermes adds
+    ("[" + json.dumps({"error": "blocked"}) + "]\n\nnote", False),  # an array is no envelope
+    ("note first\n\n" + json.dumps({"error": "blocked"}), False),
 ])
 def test_terminal_failure_is_an_error_result(tmp_path, content, failed):
     rows = [(1, "s1", "user", "merge", None, None, None),

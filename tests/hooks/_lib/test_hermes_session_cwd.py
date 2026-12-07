@@ -74,6 +74,16 @@ def test_a_workdir_call_does_not_move_the_session(tmp_path):
     assert hermes.session_cwd("s1", db) == "/work/a"
 
 
+def test_a_note_hermes_appended_keeps_the_move(tmp_path):
+    """Entering a directory with a context file appends it to the result."""
+    db = base._db(tmp_path / "state.db", [
+        (1, "s1", "assistant", "", None, _terminal_call("c1", "cd /work/a"), None),
+        (2, "s1", "tool", _result("/work/a") + "\n\n[Subdirectory context discovered: a/AGENTS.md]\n# A",
+         "c1", None, "terminal"),
+    ])
+    assert hermes.session_cwd("s1", db) == "/work/a"
+
+
 def test_inactive_rows_still_count(tmp_path):
     """Compaction deactivates rows; Hermes's in-memory record keeps the directory."""
     db = base._db(tmp_path / "state.db", [
