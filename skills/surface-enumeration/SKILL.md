@@ -113,6 +113,18 @@ value being parsed:
   `any` typing, missing i18n) silent-merge. Trigger phrases: "apply lesson",
   "skill update", "convention guide update".
 
+**Narrowing a rule is a surface change too.** When a policy change removes or
+relaxes a pattern (e.g. a lint that blocked `PR #N` now allows bare PR refs),
+list the composite inputs the removed pattern caught *as a side effect*
+(`PR 123 review`, `…/pull/N review`, `PR #123 by Codex`, `pull/88 via
+Copilot`), classify each against the new policy, and add each as a case with
+the expected result that policy gives before shipping the relaxation:
+must-fail when the new policy still forbids it (an author attribution such as
+`PR #123 by Codex`), must-pass when the policy now allows it (a bare `PR 123
+review` under a policy that permits every PR reference). The broad pattern was
+silently covering them, so nothing else in the suite fails when their verdict
+changes.
+
 ### Step 3: Promote each variant to a test case
 
 Every enumerated variant becomes a required test case, including at least one
@@ -131,6 +143,18 @@ before relying on it:
 python3 -c "import re; print(bool(re.search(r'\bpush\b', 'push할까요?')))"
 # SQL marker — '--' (string literal) parses differently than "--" (identifier)
 ```
+
+**Measure a pattern change on the whole tree, not only on the case table.**
+Load the old checker from a revision known to predate the fix (`git show
+$(git merge-base HEAD origin/<base>):<file>`, or the commit before the fix;
+`HEAD:` already holds the new checker once the fix is committed, and the
+comparison then shows no change) and the new one side by side. Run both over
+every comment line in the tracked tree, and list each line whose verdict
+changes. Expect zero changes, or only lines the change meant to reclassify.
+The case table proves the new cases; the tree diff shows what else the regex
+now matches or stops matching. A checker that does not exempt its own file
+also scans its own comments, so describe examples in words there, not as
+literal strings the rule catches.
 
 ### Step 5: Re-run the full list after every fix
 
