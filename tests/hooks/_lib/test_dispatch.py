@@ -112,11 +112,12 @@ def test_group_members_host_filter():
 #
 # Two Edit groups on purpose: the `Edit|Write` members must NOT be folded into
 # the `Edit|NotebookEdit|Write` group — they would start firing on NotebookEdit
-# calls their matcher never covered.
+# calls their matcher never covered. (`worktree-edit-gate` left this group
+# when #1685 folded it into `pre-edit-protected-branch-guard`; its check skips
+# NotebookEdit itself, so the move adds no NotebookEdit block.)
 # --------------------------------------------------------------------------- #
 
 EDIT_WRITE_MEMBERS = {
-    "worktree-edit-gate",
     "write-decision-consistency-gate",
 }
 # The completion gates that also grade a subagent's final turn (#1337).
@@ -1809,7 +1810,7 @@ def test_real_stop_group_keeps_strike_counter_standalone():
     names = [n for _r, n, _i in _dispatch.group_members("Stop", None, host="claude")]
     assert "strike-counter" not in names
     assert names[:1] == ["completion-verify"]  # shell member
-    assert len(names) == 18
+    assert len(names) == 15
 
 
 # --------------------------------------------------------------------------- #

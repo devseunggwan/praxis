@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: block Edit/Write on source files when the repo is on a base branch.
+"""Worktree check of pre-edit-protected-branch-guard: block Edit/Write on
+source files when the repo is on a base branch.
+
+Was the standalone `worktree-edit-gate` hook until #1685 folded it into
+`pre-edit-protected-branch-guard`, whose `impl.py` runs this module's `main()`
+first on every Edit / Write / NotebookEdit call. Its runtime identifiers (the
+`[praxis:worktree-edit-gate]` block prefix, the `PRAXIS_WORKTREE_*` and
+`PRAXIS_HOOK_BYPASS_WORKTREE_GATE` variables) are unchanged.
 
 Fires on Edit and Write tool calls only (NOT NotebookEdit — notebook edits are
 a separate concern and do not follow the same source-file extension classification).

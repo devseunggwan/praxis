@@ -318,7 +318,7 @@ def test_approval_key_separates_categories_and_prod():
 PER_CALL_GATES = [
     "approval-premise-reread-gate", "cross-boundary-preflight", "destructive-bash-guard",
     "fan-out-scope-gate", "merge-gate", "rejected-mutation-reconsent-gate",
-    "session-intent", "a-gate-added-later",
+    "a-gate-added-later",
 ]
 
 ADVISORY_GROUPED_GATES = [
@@ -335,7 +335,7 @@ def test_advisory_nudges_share_one_key_across_calls(hook):
     second = hermes.approval_rule_key([(hook, f"[{hook}] nudge about call two")], {"command": "./b.sh"})
     assert first == second == f"praxis:{hook}[{hook}]"
     # Behind a per-call gate the key is still per-call.
-    behind = [(hook, "nudge"), ("session-intent", "same reason")]
+    behind = [(hook, "nudge"), ("merge-gate", "same reason")]
     assert hermes.approval_rule_key(behind, {"command": "a"}) != hermes.approval_rule_key(behind, {"command": "b"})
 
 

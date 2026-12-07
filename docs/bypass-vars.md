@@ -34,7 +34,7 @@ in [`../SECURITY.md`](../SECURITY.md).
 | `PRAXIS_HOOK_BYPASS_DELEGATION_CONTEXT` | `delegation-context-inject` | Skip the subagent shared-state isolation contract injection. Exact value `1` after stripping — `true` / `yes` / `0` leave the injection active |
 | `PRAXIS_HOOK_BYPASS_DESTRUCTIVE_BASH` | `destructive-bash-guard` | Skip the destructive-command guard |
 | `PRAXIS_HOOK_BYPASS_ROUTE_SIGNAL` | `bypass-route-signal` | Skip the bypass-route frequency meter. The hook emits nothing on any path, so setting this changes only whether the turn is counted — it silences no output and relaxes no gate |
-| `PRAXIS_HOOK_BYPASS_WORKTREE_GATE` | `worktree-edit-gate` | Skip the worktree-edit preflight |
+| `PRAXIS_HOOK_BYPASS_WORKTREE_GATE` | `pre-edit-protected-branch-guard` (worktree check) | Skip the worktree-edit preflight |
 | `PRAXIS_HOOK_BYPASS_DECISION_CONSISTENCY_GATE` | `write-decision-consistency-gate` | Skip the Decisions-block consistency preflight |
 | `PRAXIS_HOOK_BYPASS_WORKTREE_PRUNE_SNAPSHOT` | `worktree-prune-snapshot-gate` | Skip the snapshot-before-prune gate |
 | `PRAXIS_HOOK_BYPASS_MERGE_WORKTREE_GATE` | `merge-gate` | Skip the `gh pr merge --delete-branch` worktree-conflict precondition check |
@@ -144,11 +144,11 @@ per-hook `spec.md` before promoting any of them.
 | `PRAXIS_MERGE_ASK_TRAILER_REGEX` | `merge-gate` | Status line a host appends after the merge question that a chat approval still counts through (full match; unset: none) |
 | `PRAXIS_MERGE_ASK_TRACKER_LABELS` | `merge-gate` | Comma-separated words whose `<word> #N` in the merge question is a host tracker item, not a second PR (needs a space before `#`; `PR`/`pull` ignored; unset: none) |
 | `PRAXIS_COMMIT_TITLE_ALLOWED_TYPES` | `commit-title-format-check` | Allowed conventional-commit types |
-| `PRAXIS_WORKTREE_ENFORCED_REPOS` | `worktree-edit-gate` | Repos where the worktree workflow is enforced |
+| `PRAXIS_WORKTREE_ENFORCED_REPOS` | `pre-edit-protected-branch-guard` (worktree check) | Repos where the worktree workflow is enforced |
 | `PRAXIS_CITED_RULE_PREFIXES` | `cited-rule-gate` | Comma-separated citation prefixes (default `Rule:`) |
 | `PRAXIS_CITED_RULE_FILES` | `cited-rule-gate` | Path-separator list of rule files whose headings a citation may name |
-| `PRAXIS_WORKTREE_BASE_BRANCHES` | `worktree-edit-gate` | Base branches treated as "not a worktree" |
-| `PRAXIS_WORKTREE_SOURCE_EXTENSIONS` | `worktree-edit-gate` | File extensions the gate applies to |
+| `PRAXIS_WORKTREE_BASE_BRANCHES` | `pre-edit-protected-branch-guard` (worktree check) | Base branches treated as "not a worktree" |
+| `PRAXIS_WORKTREE_SOURCE_EXTENSIONS` | `pre-edit-protected-branch-guard` (worktree check) | File extensions the gate applies to |
 | `PRAXIS_MD_ESCAPE_MODE` | `pre-edit-md-escape-advisory` | Select advisory vs block mode |
 | `PRAXIS_SKIP_JEV_ROUTING` | `cmux-delegate` (skill, not a hook) | `1` stops the delegation route script from calling TypeSafe's System One API, so an omitted `--model` keeps the pre-jev default. See [`../PRIVACY.md`](../PRIVACY.md) Direct egress (issue #1481) |
 | `PRAXIS_RESPONSE_LANGUAGE` | `postcompact-context`, `response-language-nudge` | User's response-language instruction. `postcompact-context` echoes it verbatim as one context line; `response-language-nudge` additionally requires it to normalize to Korean before it runs its drift check. No default, no hardcoded language — unset or blank leaves both hooks' output unchanged (issue #1476) |

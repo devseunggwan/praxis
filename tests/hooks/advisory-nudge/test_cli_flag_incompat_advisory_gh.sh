@@ -80,9 +80,9 @@ echo "test_cli_flag_incompat_advisory_gh"
 
 # ---------------------------------------------------------------------------
 # T01: gh search issues --state all → DENY
-# block-gh-state-all also covers this; here we verify gh-flag-verify catches
+# block-gh-state-all also covers this; here we verify the gh flag check catches
 # it independently (--state is in the allowed set but value is validated by
-# block-gh-state-all; --state itself is a valid flag so gh-flag-verify passes).
+# block-gh-state-all; --state itself is a valid flag so the gh flag check passes).
 # Actually: --state IS in allowed set for search issues so this should pass
 # the flag-presence check; the value restriction is block-gh-state-all's job.
 # Revised: test that --state open is SILENT (valid flag + valid value).

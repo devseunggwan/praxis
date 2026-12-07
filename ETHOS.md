@@ -89,7 +89,7 @@ backstop yet).
 | Rule | What it requires | Carried by |
 | --- | --- | --- |
 | **Git Commit & Title Rules** | `type(scope): description`, title ≤ 50 characters, lowercase, no trailing period — [`CONTRIBUTING.md` → Commit conventions](CONTRIBUTING.md#commit-conventions) | `commit-title-format-check`, `commit-title-length-check` |
-| **Issue-Driven Worktree Workflow** | Every code change lives in its own issue, branch, and worktree; nothing is edited on `main` / `dev` / `prod` | `pre-edit-protected-branch-guard`, `worktree-edit-gate` |
+| **Issue-Driven Worktree Workflow** | Every code change lives in its own issue, branch, and worktree; nothing is edited on `main` / `dev` / `prod` | `pre-edit-protected-branch-guard` (with its worktree check) |
 | **Pre-Merge Reporting** | Before asking to merge, brief the user on what changed, what review found, and how it was verified; a trivial PR may use a two-line report | `merge-briefing`, `merge-gate` (approval check), `block-manufactured-action-menu`, `momentum-rule-retrieval-gate` |
 | **No Approval Transfer Across Companion PRs** | Approval of one PR or action never carries to a sibling; each mutation gets its own ask | `merge-gate` (approval and briefing checks), `external-write-falsify-check` |
 | **Executing actions with care** | A shared-state mutation is confirmed per action, even after a generic go-ahead | `block-manufactured-action-menu` |

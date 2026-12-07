@@ -861,7 +861,8 @@
       "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
-          "PRAXIS_PBGUARD_SKIP"
+          "PRAXIS_PBGUARD_SKIP",
+          "PRAXIS_HOOK_BYPASS_WORKTREE_GATE"
         ],
         "state_paths": [
           "PRAXIS_PBGUARD_TEST_*"
@@ -871,19 +872,6 @@
           "git rev-parse --abbrev-ref HEAD",
           "git status --porcelain",
           "git log --oneline -3"
-        ]
-      }
-    },
-    {
-      "name": "worktree-edit-gate",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Edit|Write",
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "bypass_env": [
-          "PRAXIS_HOOK_BYPASS_WORKTREE_GATE"
         ]
       }
     },
