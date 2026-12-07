@@ -224,7 +224,7 @@ def test_local_diff_takes_the_base_from_the_pr_repository_not_origin(env, tmp_pa
     _pr_head(env, _commit(repo, "pr"))
     # upstream main moves on after the checkout last saw it, so its tip is not local
     other = tmp_path / "other"
-    _git(tmp_path, "clone", "-q", str(upstream), str(other))
+    _git(tmp_path, "clone", "-q", "--branch", "main", str(upstream), str(other))
     (other / "later.py").write_text("y = 2\n")
     _git(other, "add", "later.py")
     _commit(other, "upstream moves")
