@@ -152,8 +152,12 @@ depend on (no `CONFLICTING`, `git merge-tree` clean, and `git diff --name-only
 loads or is configured by), do not catch up even at 3+ commits ahead — the new head
 voids that record and rebuilding it costs a full preview run; write "base N
 commits ahead, overlap 0 (dependencies checked)" in Risk instead ([references/hermes.md](references/hermes.md)).
-A clean merge tree is not proof the merged code works: when any base file
-is one the PR depends on, catch up and re-measure on the merged head. Then run perf-leak-review on the head
+A clean merge tree is not proof the merged code works: the base can also add a
+caller of something the PR changes, which no dependency list of the PR shows.
+So also run the PR's related tests on the prospective merged tree (a scratch
+worktree at the head, `git merge --no-edit origin/<base>` there, the tests,
+then remove it) and name that run in Risk. When any base file is one the PR
+depends on, or that run fails or cannot be done, catch up and re-measure on the merged head. Then run perf-leak-review on the head
 you brief (its *Merge gate* commands) and put the row `record_review.py commit`
 (or `run`) prints in the anchor. With
 `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` merge-gate denies a merge whose head has no
