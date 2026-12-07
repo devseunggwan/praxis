@@ -328,7 +328,9 @@ round-continued: target={worktree-path}#{branch} | from={N} | applied={C} | deci
 Three paths end the loop: the user chooses to proceed to Step 6, a round
 applies zero edits, or the run is non-interactive so the gate never
 fires. There is no
-maximum round count and no new environment variable. What makes an
+maximum round count and no new environment variable. One host adds a fourth:
+a Hermes run whose user set no ceiling writes its own (5 rounds) before
+round 3 (*Running under Hermes* in SKILL.md). What makes an
 unbounded loop safe is that **every** iteration passes through an
 explicit user decision — not 5f's advisory, which is non-blocking,
 per-region, and emitted exactly once.
