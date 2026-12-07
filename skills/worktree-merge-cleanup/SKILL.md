@@ -41,7 +41,7 @@ keeps only a pointer here; the deterministic `--delete-branch` failure mode is
 additionally enforced structurally by the `merge-gate` (worktree check)
 PreToolUse hook (see [Relationship to enforcement](#relationship-to-enforcement)).
 
-**Default order:** complete the clean/dependency checks below, record the PR head and remove its head worktree, then merge without `--delete-branch` from the base worktree; confirm `MERGED` before deleting branches. The pre-merge worktree rule applies even without `--delete-branch`. If the merge is blocked after removal, recover that worktree from the recorded head/branch rather than treating removal as approval to discard its state. Do not remove a worktree another session still uses: coordinate that session first. Run `gh pr merge` as its own command, with nothing chained before or after it: a merge gate scores the whole command line, so a `git worktree remove ... && gh pr merge` chain gets blocked as a unit and neither half runs.
+**Default order:** complete the clean/dependency checks below, record the PR head and remove its head worktree, then merge without `--delete-branch` from the base worktree; confirm `MERGED` before deleting branches. The pre-merge worktree rule applies even without `--delete-branch`. If the merge is blocked after removal, the PR is still open and its branch still exists, so recover that worktree from the recorded head/branch rather than treating removal as approval to discard its state: `git fetch origin <branch>`, `git worktree add <path> <branch>`, and check `git -C <path> rev-parse HEAD` equals the recorded head (stop and report both shas when it does not). Do not remove a worktree another session still uses: coordinate that session first. Run `gh pr merge` as its own command, with nothing chained before or after it: a merge gate scores the whole command line, so a `git worktree remove ... && gh pr merge` chain gets blocked as a unit and neither half runs.
 
 **Core principle:** run the pre-merge removal, merge and post-merge cleanup steps as *separate* Bash calls,
 never collapsed into one `&&`-chain — a git hard error mid-sequence
@@ -100,7 +100,7 @@ fatal: 'main' is already used by worktree at /Users/.../<main-worktree>
    worktree, because the failing branch is the *head*, not the base. After
    removal, re-run `git worktree list` to confirm.
    - ⚠️ **The worktree is the agent session's own working folder** (Hermes desktop freezes a chat's cwd at creation; check the runtime `Current working directory` / the turn's workdir): removing it kills the session — every later message fails with "working folder no longer exists" before any model call. Still remove it if the cleanup is approved, but say in the same report that this chat must be moved (desktop **Move to project**) to a live folder before the next message, and name the folder (base worktree or the next issue's worktree).
-   - ⚠️ **Something live may still run from the worktree**: before removing it, check that no symlink points into it (an agent's plugin or skills directory linked to the worktree loads from it: `ls -la <load dir>`; a sibling worktree of the same repo whose `node_modules` or `.venv` is a symlink to this one breaks on removal, so check every registered worktree, wherever it lives: for each path in `git worktree list --porcelain`, run `find <path> -maxdepth 2 -lname '*<worktree dir name>*'`, and give each hit its own install first) and that no process has its cwd there (`lsof -d cwd 2>/dev/null | grep -F "<worktree path>"`, which also catches a subdirectory without the recursive walk of `+D`; `pgrep -fl <worktree path>` matches command lines only and misses a process that merely `cd`'d there). A registered post-merge verification or watch job that stores the worktree as its working directory breaks the same way when it starts after the merge: repoint it to the base checkout (the job runner's own replace-workdir option) before or right after the removal. Stop or repoint those first and name them in the report.
+   - ⚠️ **Something live may still run from the worktree**: before removing it, check that no symlink points into it (an agent's plugin or skills directory linked to the worktree loads from it: `ls -la <load dir>`; a sibling worktree of the same repo whose `node_modules` or `.venv` is a symlink to this one breaks on removal, so check every registered worktree, wherever it lives: for each path in `git worktree list --porcelain`, run `find <path> -maxdepth 2 -lname '*<worktree dir name>*'`, and give each hit its own install first) and that no process has its cwd there (`lsof -d cwd 2>/dev/null | grep -F "<worktree path>"`, which also catches a subdirectory without the recursive walk of `+D`; `pgrep -fl <worktree path>` matches command lines only and misses a process that merely `cd`'d there). A registered post-merge verification or watch job that stores the worktree as its working directory breaks the same way when it starts after the merge: repoint it to the base checkout (the job runner's own replace-workdir option) before the removal, so no job can start in between with a missing directory. Stop or repoint those first and name them in the report.
    - ⚠️ **The `codex-review-wrap` companion leaves its app-server broker running with the reviewed worktree as cwd.** Find it (`lsof -a -p <pid> -d cwd` on the `app-server-broker.mjs serve --cwd <worktree>` process) and stop only that pid before removing the worktree — never a broad `pkill`.
    - ⚠️ **Submodule-containing worktree**: plain `git worktree remove` is
      rejected with `fatal: working trees containing submodules cannot be moved
@@ -116,11 +116,13 @@ fatal: 'main' is already used by worktree at /Users/.../<main-worktree>
      straight to the clean-check + `--force`. If a deinit already ran, restore
      the entry from the main checkout with `git submodule init <path>` and
      confirm with `git config --get submodule.<name>.url`.
-     When the dispatch or user forbids `--force` ("remove without `--force`,
-     stop if refused"), the refusal is the stop point: run the clean-check,
-     report the worktree path, the branch it holds and its `!!` list, and touch
-     nothing else — a `deinit` there is the same shared-config damage, not a
-     softer alternative. Before stopping, check whether the repository's own
+     When the dispatch or user forbids `--force` and says to stop on refusal
+     ("remove without `--force`, stop if refused"), the refusal is the stop
+     point: run the clean-check, report the worktree path, the branch it holds
+     and its `!!` list, name any no-`--force` overlay path below as the next
+     option, and touch nothing else — a `deinit` there is the same
+     shared-config damage, not a softer alternative. When the instruction only
+     forbids `--force` (it does not say to stop), check whether the repository's own
      overlay skill documents a no-`--force` path for its submodule (for
      example, moving only the worktree's `modules/` git directory and the
      submodule's gitlink `.git` file aside after the same clean-check, then a
