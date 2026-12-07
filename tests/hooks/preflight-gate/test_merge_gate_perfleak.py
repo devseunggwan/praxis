@@ -27,7 +27,8 @@ FAKE_GH = """#!/usr/bin/env bash
 state="$FAKE_GH_STATE"
 echo "$*" >> "$state/calls"
 case "$1 $2" in
-  "pr view") [ -f "$state/fail" ] && exit 1; echo "$(cat "$state/url") $(cat "$state/head")" ;;
+  "pr view") [ -f "$state/fail" ] && exit 1; base=""; [[ "$*" == *baseRefName* ]] && base=" main"
+             echo "$(cat "$state/url") $(cat "$state/head")$base" ;;
   "pr diff") cat "$state/diff" ;;
   *) exit 1 ;;
 esac
