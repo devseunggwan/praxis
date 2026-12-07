@@ -498,6 +498,7 @@ row), Claude Code first, Hermes second.
 | `worktree-prune-snapshot-gate` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,629 · 3/0/0 · 2,464 · 12-07 | - | **keep** - 3 escalations |
 | `write-decision-consistency-gate` | R/R | 241 · 0/0/0 · 61 · 12-02 | 51,016 · 5/0/0 · 2,219 · 12-07 | - | **keep** - 5 escalations |
 | `zsh-dialect-advisory` | R/- | 1,972 · 0/60/13 · 105 · 12-02 | - | - | **keep** - 73 escalations |
+
 ### Axis 3 pairs from the August audit
 
 Both pairs the August audit checked are among the 90 and both halves still
