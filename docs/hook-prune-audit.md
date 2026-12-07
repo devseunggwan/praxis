@@ -322,3 +322,232 @@ worth". Closing that gap needs outcome instrumentation, not a longer window.
 Remaining follow-ups: finish Cluster B3's code dedup (independent of the hook
 verdict), look at why `pre-gh-pr-create-dedup-gate`'s advisory recurs 24% of
 the time, and confirm `memory-hint`'s keyword sets match real tool-call text.
+
+## Sunset re-audit (2026-12)
+
+Issue #1683. Rule 26 of `scripts/check-plugin-manifests.py` (#1300) failed CI
+on `main` from 2026-12-05 with 90 `REVIEW_BY OVERDUE` lines: 89 hooks whose
+`review_by` was `2026-12-04` and one (`settings-path-advisory`) whose
+`review_by` was `2026-12-05`. This section re-audits exactly those 90 hooks
+on the axes above, with one rule applied to every hook, and records a
+verdict for each. It does not edit the August sections above.
+
+### Data source
+
+```bash
+./skills/bypass-review/bypass-review fire-rate -d 30
+./skills/bypass-review/bypass-review fire-rate -d 30 --dir <hermes-checkout>/.praxis-dev-telemetry
+```
+
+Both reports were taken on 2026-12-07.
+
+| Ledger | Window with data | Records counted | Sessions counted | Synthetic dropped |
+| --- | --- | --- | --- | --- |
+| Default ledger (`~/.praxis/telemetry`), Claude Code sessions | 2026-11-08 to 2026-12-07 | 11,703 | 175 | 0 |
+| Hermes ledger (the checkout's `.praxis-dev-telemetry`) | 2026-11-25 to 2026-12-07 | 197,658 | 2,471 | 172 records, 1 session |
+
+**Why `Last Seen` reads 2026-12-02 on the default ledger.** Hermes runs are
+not missing from the telemetry; they are in a different file. The Hermes
+bridge runs praxis out of a git checkout, and `_fire_ledger._checkout_root()`
+(issue #934) treats any hook running from a git checkout as development, so
+every Hermes fire lands in that checkout's `.praxis-dev-telemetry` instead
+of `~/.praxis/telemetry`. Claude Code use on the measured machine fell to a
+few records a day after 2026-12-02, so the default ledger alone would score
+most of these hooks on about 105 sessions. This audit therefore reads both
+ledgers. The routing itself (production Hermes fires filed as development
+telemetry) is outside this re-audit.
+
+Coverage limits that follow from the two ledgers:
+
+- 39 of the 90 hooks have no Hermes row. Their `hosts` exclude Hermes, or
+  their event is one the Hermes bridge does not run; every overdue `Stop`
+  hook is in this group. Those hooks are scored on the Claude Code ledger
+  alone (about 103 to 175 sessions).
+- The Hermes window is 13 days, not 30.
+- Axis 2 cannot be re-scored. Its metric needs the ordered pass stream that
+  issue #1238 replaced with per-session counters (see the note under Axis 2).
+
+### Rule applied to every hook
+
+Escalations = `block` + `ask` + `rewrite` + `advise`, summed over both
+ledgers. No overdue hook recorded a `rewrite`. Checks run in this order and
+the first that matches decides:
+
+1. **Axis 1.** No fire on any ledger: `drop`. (No hook matched.)
+2. **Any escalation** in the window: `keep`.
+3. **Not scoreable on Axis 4**: `keep`. Three cases, as in the August audit:
+   coarse-only on every ledger (ask/advise are not recorded, so zero is
+   measurement-absent); observe-only, either by manifest
+   `mode.observe_only` or by a spec that defines the hook as a recorder
+   with no escalation path (`bypass-telemetry`, whose spec calls it an
+   "observe-only PostToolUse(Bash) hook" although the manifest flag is not
+   set); thin, meaning fewer than 30 sessions carry a rich or mixed record
+   (the August audit called 8 sessions thin and 189 adequate).
+4. **Axis 4 with Axis 3.** A rich-recorded hook with an adequate sample and
+   zero escalations is on the Investigate list under `CONTRIBUTING.md` →
+   *Evidence and sunset review* rule 3. This audit closes that
+   investigation with a verdict. If the hook's spec, or its partner's,
+   names another hook as covering the same failure on the same tool
+   surface, and that partner escalated in the window: `merge` into the
+   partner. Otherwise: `drop`.
+
+A `drop` or `merge` verdict here means "no recorded escalation in the
+window, so no evidence the hook changed anything". It is not a removal.
+Several of the dropped hooks guard rare, high-cost events (credential
+edits, pushes that did not land), and the August audit kept a hook of that
+kind (`jq-config-empty-dict-advisory`) because its quiet looked like
+success. Rule 3 above was added after that audit so that quiet alone is no
+longer a keep ground; whether a given guard is worth its per-call cost
+anyway is the removal decision, and it is left to the maintainer.
+
+### Per-hook verdicts
+
+Cell format: `Fires · block/ask/advise · Sessions · Last seen`. `G` is the
+recording granularity per ledger (`R` rich, `M` mixed, `C` coarse, `-` no
+row), Claude Code first, Hermes second.
+
+| Hook | G | Claude Code ledger | Hermes ledger | Axis | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| `anchor-comment-gate` | R/M | 3,837 · 2/0/4 · 105 · 12-02 | 184,908 · 278/0/501 · 2,464 · 12-07 | - | **keep** - 785 escalations |
+| `approval-premise-reread-gate` | M/R | 1,976 · 0/0/0 · 105 · 12-02 | 199,457 · 0/2052/0 · 2,466 · 12-07 | - | **keep** - 2052 escalations |
+| `artifact-verdict-evidence-gate` | R/- | 281 · 0/0/3 · 103 · 12-02 | - | - | **keep** - 3 escalations |
+| `askuserquestion-loop-signal` | M/- | 44 · 0/0/0 · 10 · 12-02 | - | Axis 4 n/a | **keep** - observe-only: no escalation path |
+| `bash-worktree-existence-advisory` | R/R | 1,972 · 0/0/7 · 105 · 12-02 | 184,626 · 0/0/705 · 2,464 · 12-07 | - | **keep** - 712 escalations |
+| `block-ask-end-option` | C/R | 23 · 0/0/0 · 0 · 12-02 | 39 · 0/0/0 · 22 · 12-07 | Axis 4 n/a | **keep** - thin: 22 sessions |
+| `block-child-repo-issue-create` | R/R | 1,971 · 0/0/0 · 105 · 12-02 | 184,547 · 0/0/0 · 2,464 · 12-07 | Axis 4 | **drop** - 0 escalations in 2569 sessions |
+| `block-commit-without-codex-review` | R/- | 1,971 · 0/0/23 · 105 · 12-02 | - | - | **keep** - 23 escalations |
+| `block-gh-issue-create-without-dup-search` | R/R | 1,971 · 0/0/0 · 105 · 12-02 | 184,612 · 65/0/0 · 2,464 · 12-07 | - | **keep** - 65 escalations |
+| `block-gh-state-all` | R/R | 1,999 · 0/0/0 · 105 · 12-02 | 185,055 · 2/0/0 · 2,465 · 12-07 | - | **keep** - 2 escalations |
+| `block-manufactured-action-menu` | C/R | 23 · 0/0/0 · 0 · 12-02 | 39 · 0/0/0 · 22 · 12-07 | Axis 4 n/a | **keep** - thin: 22 sessions |
+| `block-personal-asset-leak` | R/R | 2,240 · 0/0/0 · 105 · 12-02 | 235,565 · 0/0/114 · 2,469 · 12-07 | - | **keep** - 114 escalations |
+| `block-pr-without-caller-evidence` | R/R | 1,978 · 0/0/1 · 105 · 12-02 | 185,053 · 0/0/5 · 2,465 · 12-07 | - | **keep** - 6 escalations |
+| `block-pr-without-precommit-evidence` | R/R | 1,978 · 0/0/2 · 105 · 12-02 | 185,053 · 0/0/868 · 2,465 · 12-07 | - | **keep** - 870 escalations |
+| `block-unmatched-glob` | R/- | 1,999 · 19/0/0 · 105 · 12-02 | - | - | **keep** - 19 escalations |
+| `branch-name-check` | R/R | 1,976 · 0/0/6 · 105 · 12-02 | 184,959 · 0/0/179 · 2,464 · 12-07 | - | **keep** - 185 escalations |
+| `builtin-task-postuse` | C/- | 4 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `bulk-write-memory-checkpoint` | R/R | 237 · 0/0/1 · 60 · 12-02 | 51,016 · 0/0/75 · 2,219 · 12-07 | - | **keep** - 76 escalations |
+| `bypass-telemetry` | R/- | 1,864 · 0/0/0 · 105 · 12-02 | - | Axis 4 n/a | **keep** - observe-only: no escalation path |
+| `caller-probe-gate` | R/R | 1,971 · 0/0/0 · 105 · 12-02 | 184,547 · 0/0/341 · 2,464 · 12-07 | - | **keep** - 341 escalations |
+| `cli-flag-incompat-advisory` | R/R | 1,972 · 0/0/2 · 105 · 12-02 | 184,626 · 0/0/172 · 2,464 · 12-07 | - | **keep** - 174 escalations |
+| `codex-review-route` | C/- | 386 · 0/0/0 · 0 · 12-07 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `commit-message-paren-check` | R/R | 1,976 · 0/0/0 · 105 · 12-02 | 184,961 · 2/0/0 · 2,464 · 12-07 | - | **keep** - 2 escalations |
+| `commit-title-format-check` | R/R | 1,978 · 2/0/0 · 105 · 12-02 | 185,046 · 85/0/0 · 2,465 · 12-07 | - | **keep** - 87 escalations |
+| `commit-title-length-check` | R/R | 1,978 · 0/0/0 · 105 · 12-02 | 185,046 · 0/291/120 · 2,465 · 12-07 | - | **keep** - 411 escalations |
+| `completion-signal-gate` | R/- | 336 · 0/0/2 · 103 · 12-02 | - | - | **keep** - 2 escalations |
+| `completion-verify` | R/- | 336 · 4/0/0 · 103 · 12-02 | - | - | **keep** - 4 escalations |
+| `composed-command-gate` | R/R | 1,971 · 0/0/3 · 105 · 12-02 | 184,547 · 0/0/1600 · 2,464 · 12-07 | - | **keep** - 1603 escalations |
+| `count-assertion-verify` | R/R | 1,972 · 0/0/25 · 105 · 12-02 | 184,612 · 0/0/936 · 2,464 · 12-07 | - | **keep** - 961 escalations |
+| `cross-boundary-preflight` | R/R | 1,978 · 0/17/0 · 105 · 12-02 | 185,053 · 0/1334/0 · 2,465 · 12-07 | - | **keep** - 1351 escalations |
+| `cwd-relative-exec-advisory` | R/R | 1,972 · 0/7/0 · 105 · 12-02 | 184,626 · 0/44/0 · 2,464 · 12-07 | - | **keep** - 51 escalations |
+| `delegation-context-inject` | C/- | 1 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `denied-action-report-gate` | R/- | 336 · 0/0/9 · 103 · 12-02 | - | - | **keep** - 9 escalations |
+| `destructive-bash-guard` | R/R | 1,972 · 0/0/7 · 105 · 12-02 | 184,626 · 0/0/165 · 2,464 · 12-07 | - | **keep** - 172 escalations |
+| `exclusion-probe-gate` | R/- | 241 · 0/0/0 · 61 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 61 sessions |
+| `external-api-literal-trigger` | R/R | 2,240 · 0/0/165 · 105 · 12-02 | 235,565 · 0/0/33820 · 2,469 · 12-07 | - | **keep** - 33985 escalations |
+| `external-write-path-existence-check` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,612 · 0/0/542 · 2,464 · 12-07 | - | **keep** - 542 escalations |
+| `fallback-negative-warn` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,626 · 0/0/7 · 2,464 · 12-07 | - | **keep** - 7 escalations |
+| `fan-out-scope-gate` | M/R | 1,978 · 0/0/0 · 105 · 12-02 | 185,380 · 0/2/0 · 2,464 · 12-07 | - | **keep** - 2 escalations |
+| `foreground-poll-loop-guard` | R/- | 1,980 · 2/0/0 · 105 · 12-02 | - | - | **keep** - 2 escalations |
+| `gh-flag-verify` | R/- | 1,972 · 0/0/0 · 105 · 12-02 | - | Axis 4 + 3 | **merge** - 0 escalations in 105 sessions; fold into `cli-flag-incompat-advisory` (174 escalations) |
+| `gh-json-validator` | R/- | 1,972 · 0/0/0 · 105 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 105 sessions |
+| `gh-label-verify` | R/- | 1,972 · 0/0/0 · 105 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 105 sessions |
+| `inspection-chain-advisory` | R/R | 1,972 · 0/0/29 · 105 · 12-02 | 184,626 · 0/0/1322 · 2,464 · 12-07 | - | **keep** - 1351 escalations |
+| `joint-liability-attribution-gate` | R/- | 336 · 0/0/18 · 103 · 12-02 | - | - | **keep** - 18 escalations |
+| `long-foreground-call-advisory` | R/- | 1,972 · 0/0/159 · 105 · 12-02 | - | - | **keep** - 159 escalations |
+| `memory-distillation-fields-gate` | C/R | 44 · 0/0/0 · 0 · 12-02 | 27,937 · 0/0/0 · 2,190 · 12-07 | Axis 4 | **drop** - 0 escalations in 2190 sessions |
+| `memory-hint` | M/R | 2,263 · 0/0/164 · 105 · 12-02 | 236,105 · 0/0/5216 · 2,469 · 12-07 | - | **keep** - 5380 escalations |
+| `menu-mutation-tier-advisory` | C/R | 23 · 0/0/0 · 0 · 12-02 | 39 · 0/15/0 · 22 · 12-07 | - | **keep** - 15 escalations |
+| `model-routing-advisory` | R/- | 1,972 · 0/0/0 · 105 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 105 sessions |
+| `momentum-rule-retrieval-gate` | R/R | 1,972 · 1/0/1 · 105 · 12-02 | 184,612 · 0/0/5 · 2,464 · 12-07 | - | **keep** - 7 escalations |
+| `n1-quantitative-claim-advisory` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,626 · 0/0/200 · 2,464 · 12-07 | - | **keep** - 200 escalations |
+| `negative-existence-verdict-gate` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 103 sessions |
+| `output-block-falsify-advisory` | M/R | 1,995 · 0/24/2 · 105 · 12-02 | 184,651 · 0/263/83 · 2,464 · 12-07 | - | **keep** - 372 escalations |
+| `parallel-gated-mutation-gate` | C/- | 2,259 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `path-probe-gate` | R/- | 237 · 0/0/42 · 60 · 12-02 | - | - | **keep** - 42 escalations |
+| `perf-multiplier-evidence-advisory` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,626 · 0/0/17 · 2,464 · 12-07 | - | **keep** - 17 escalations |
+| `pipefail-advisory` | R/R | 1,972 · 0/0/2 · 105 · 12-02 | 184,626 · 0/0/1341 · 2,464 · 12-07 | - | **keep** - 1343 escalations |
+| `postcompact-context` | C/- | 8 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `pr-anchor-existence-gate` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 103 sessions |
+| `pr-claim-mutation-gate` | R/- | 281 · 4/0/0 · 103 · 12-02 | - | - | **keep** - 4 escalations |
+| `pr-report-destination-gate` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 103 sessions |
+| `pr-thread-resolve-advisory` | R/- | 1,864 · 0/0/2 · 105 · 12-02 | - | - | **keep** - 2 escalations |
+| `pre-commit-staged-file-enumeration` | R/R | 1,972 · 0/0/4 · 105 · 12-02 | 184,626 · 0/0/175 · 2,464 · 12-07 | - | **keep** - 179 escalations |
+| `pre-edit-md-escape-advisory` | C/- | 479 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `pre-edit-protected-branch-guard` | R/R | 241 · 4/0/0 · 61 · 12-02 | 51,034 · 18/0/0 · 2,220 · 12-07 | - | **keep** - 22 escalations |
+| `pre-gh-pr-create-dedup-gate` | R/R | 1,978 · 0/0/2 · 105 · 12-02 | 185,053 · 7/0/943 · 2,465 · 12-07 | - | **keep** - 952 escalations |
+| `pre-output-falsification-gate` | M/R | 1,994 · 0/0/11 · 105 · 12-02 | 184,586 · 0/0/850 · 2,464 · 12-07 | - | **keep** - 861 escalations |
+| `proposal-premise-gate` | R/- | 281 · 0/0/3 · 103 · 12-02 | - | - | **keep** - 3 escalations |
+| `prose-option-menu-advisory` | R/- | 281 · 0/0/3 · 103 · 12-02 | - | - | **keep** - 3 escalations |
+| `protected-paths-guard` | R/R | 241 · 0/0/0 · 61 · 12-02 | 51,034 · 0/0/0 · 2,220 · 12-07 | Axis 4 | **drop** - 0 escalations in 2281 sessions |
+| `push-remote-ref-verify` | R/- | 1,864 · 0/0/0 · 105 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 105 sessions |
+| `readonly-verify-deferral-gate` | R/- | 281 · 0/0/0 · 103 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 103 sessions |
+| `rejected-mutation-reconsent-gate` | M/R | 1,980 · 0/0/0 · 105 · 12-02 | 185,474 · 0/0/0 · 2,465 · 12-07 | Axis 4 | **drop** - 0 escalations in 2570 sessions |
+| `response-language-nudge` | C/- | 2,516 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `runtime-state-claim-gate` | R/- | 281 · 0/0/4 · 103 · 12-02 | - | - | **keep** - 4 escalations |
+| `second-failure-advisory` | C/- | 36 · 0/0/0 · 0 · 12-02 | - | Axis 4 n/a | **keep** - coarse-only: escalations not recorded |
+| `secret-print-redaction-advisory` | R/R | 2,240 · 0/0/0 · 105 · 12-02 | 235,565 · 0/0/54 · 2,469 · 12-07 | - | **keep** - 54 escalations |
+| `session-intent` | M/R | 2,358 · 0/0/0 · 105 · 12-07 | 184,612 · 0/0/0 · 2,464 · 12-07 | Axis 4 | **drop** - 0 escalations in 2569 sessions |
+| `settings-path-advisory` | R/R | 241 · 0/0/0 · 61 · 12-02 | 51,016 · 0/0/0 · 2,219 · 12-07 | Axis 4 | **drop** - 0 escalations in 2280 sessions |
+| `side-effect-scan` | R/R | 1,999 · 0/15/38 · 105 · 12-02 | 185,055 · 0/675/3394 · 2,465 · 12-07 | - | **keep** - 4122 escalations |
+| `source-citation-probe-gate` | R/R | 1,971 · 0/0/0 · 105 · 12-02 | 184,547 · 0/0/429 · 2,464 · 12-07 | - | **keep** - 429 escalations |
+| `strike-counter` | R/- | 850 · 0/0/0 · 175 · 12-07 | - | Axis 4 | **drop** - 0 escalations in 175 sessions |
+| `unenforced-step-advisory` | R/- | 1,971 · 0/0/32 · 105 · 12-02 | - | - | **keep** - 32 escalations |
+| `verify-commit-flag-override` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,626 · 14/0/0 · 2,464 · 12-07 | - | **keep** - 14 escalations |
+| `version-bump-evidence-check` | R/- | 1,972 · 0/0/0 · 105 · 12-02 | - | Axis 4 | **drop** - 0 escalations in 105 sessions |
+| `worktree-edit-gate` | R/R | 241 · 0/0/0 · 61 · 12-02 | 51,016 · 0/0/0 · 2,219 · 12-07 | Axis 4 + 3 | **merge** - 0 escalations in 2280 sessions; fold into `pre-edit-protected-branch-guard` (22 escalations) |
+| `worktree-prune-snapshot-gate` | R/R | 1,972 · 0/0/0 · 105 · 12-02 | 184,629 · 3/0/0 · 2,464 · 12-07 | - | **keep** - 3 escalations |
+| `write-decision-consistency-gate` | R/R | 241 · 0/0/0 · 61 · 12-02 | 51,016 · 5/0/0 · 2,219 · 12-07 | - | **keep** - 5 escalations |
+| `zsh-dialect-advisory` | R/- | 1,972 · 0/60/13 · 105 · 12-02 | - | - | **keep** - 73 escalations |
+
+### Axis 3 pairs from the August audit
+
+Both pairs the August audit checked are among the 90 and both halves still
+escalate, so its "do not merge" reading stands:
+
+| Pair | Escalations (both ledgers) |
+| --- | --- |
+| `pre-output-falsification-gate` / `output-block-falsify-advisory` | 861 / 372 |
+| `commit-title-length-check` / `commit-title-format-check` | 411 / 87 |
+
+### Merge and drop verdicts
+
+| Hook | What it guards (from its spec) | Verdict ground |
+| --- | --- | --- |
+| `gh-flag-verify` | Denies `gh <subcommand>` calls that pass a flag outside the subcommand's accepted set | **merge** into `cli-flag-incompat-advisory`, whose spec describes it as the advisory counterpart of the deny-mode `gh-flag-verify` (174 escalations vs 0) |
+| `worktree-edit-gate` | Opt-in (`PRAXIS_WORKTREE_ENFORCED_REPOS`), blocks source-file edits while a configured repo sits on a base branch | **merge** into `pre-edit-protected-branch-guard`, the existing edit guard its spec says it complements on the same tool surface (22 escalations vs 0) |
+| `block-child-repo-issue-create` | Blocks `gh issue create` against a hub-mediated org's child repo | **drop**, 0 in 2,569 sessions |
+| `exclusion-probe-gate` | Flags unprobed exclusion claims in written file content | **drop**, 0 in 61 sessions |
+| `gh-json-validator` | Denies `gh ... --json` with field names the subcommand does not have | **drop**, 0 in 105 sessions |
+| `gh-label-verify` | Blocks `gh issue/pr create/edit` labels missing from the target repo | **drop**, 0 in 105 sessions |
+| `memory-distillation-fields-gate` | Blocks a memory-entry `Write` missing its distillation fields | **drop**, 0 in 2,190 sessions |
+| `model-routing-advisory` | Advises when a delegation's `--model` tier mismatches the task | **drop**, 0 in 105 sessions |
+| `negative-existence-verdict-gate` | Stop gate on absence verdicts without enumeration | **drop**, 0 in 103 sessions |
+| `pr-anchor-existence-gate` | Stop gate on a PR opened this session with no verification anchor | **drop**, 0 in 103 sessions |
+| `pr-report-destination-gate` | Stop nudge when PR verification results stayed in a local file | **drop**, 0 in 103 sessions |
+| `protected-paths-guard` | Warns on edits to credential-shaped files (`.env`, keys, SSH config) | **drop**, 0 in 2,281 sessions |
+| `push-remote-ref-verify` | After `git push`, checks the remote tip equals the pushed SHA | **drop**, 0 in 105 sessions |
+| `readonly-verify-deferral-gate` | Stop nudge when a turn offers a read-only check instead of running it | **drop**, 0 in 103 sessions |
+| `rejected-mutation-reconsent-gate` | Asks again when a command targets something the user refused | **drop**, 0 in 2,570 sessions |
+| `session-intent` | Flags a mutation pivot in a session declared read-only | **drop**, 0 in 2,569 sessions |
+| `settings-path-advisory` | Announces edits to Claude Code settings files | **drop**, 0 in 2,280 sessions |
+| `strike-counter` | Session three-strike counter; escalates only once strikes are declared | **drop**, 0 in 175 sessions |
+| `version-bump-evidence-check` | Warns on external version-bump prose without evidence in `gh` bodies | **drop**, 0 in 105 sessions |
+
+### Summary and new `review_by`
+
+| Verdict | Count | New `review_by` |
+| --- | --- | --- |
+| keep | 71 | `2027-03-07` |
+| merge | 2 | `2027-01-06` |
+| drop | 17 | `2027-01-06` |
+| **Total** | **90** | |
+
+- **keep** follows `CONTRIBUTING.md` → *Evidence and sunset review* rule 2,
+  "merge date + 90 days", counted from this re-audit (2026-12-07 + 90 days
+  = 2027-03-07).
+- **merge** and **drop** get 30 days instead of 90. The hooks stay
+  registered until the removal decision is made, and Rule 26 is what brings
+  that decision back: a 90-day bump would shelve a drop verdict for a full
+  cycle, while 30 days fails CI again on 2027-01-07 if nothing was decided.
+  Whoever acts on the decision either removes the hook or records a keep
+  ground and sets `review_by` to that date + 90 days.
