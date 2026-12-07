@@ -206,7 +206,11 @@ audit deletes nothing, and the scope question comes at the end anyway.
   before calling a module orphaned. Python modules can be loaded by name
   string (`importlib.import_module(f"pkg.{m}")` over a tuple of names a DAG
   passes, `python -m pkg.mod` in a manifest), so grep the bare module name
-  in non-test files too; a hit there is a live entrypoint. Report these as "delete test + code", not
+  in non-test files too, and open each hit: it is a live entrypoint only when
+  it actually reaches this module (an import of this package path, a name in
+  a list a loader iterates, a `-m` target). A same-named module elsewhere
+  (`import utils` of another package) or a comment is not, and must not hide
+  an orphan. Report these as "delete test + code", not
   as a test-only drop — removing just the test leaves untested dead code.
   After deleting such a module, re-run the grep for every type and helper it
   imported from its own package (models, parsers): one whose only remaining
@@ -247,17 +251,24 @@ audit deletes nothing, and the scope question comes at the end anyway.
     it for something else it lacks (a DuckDB extension, Airflow under
     `--noconftest`), and a test skipped in both jobs runs nowhere.
   - A package in the prod requirements but missing from the dev/CI
-    requirements makes every `importorskip` of it skip in CI. Diff the two
-    files' package names (`sed 's/[<=>\[].*//' | tr A-Z a-z | sort -u`, then
-    `diff`) and list the `<` lines; adding the same pin to the dev file is the
-    whole fix (`uv pip install --dry-run -r <dev file>` shows it adds only
+    requirements makes every `importorskip` of it skip in CI. Resolve the
+    dev file's includes first (`-r <file>` / `-c <file>` lines pull in the
+    named file's packages), or read what CI actually installed (`pip freeze`
+    in the CI job, or `uv pip install --dry-run -r <dev file>` in a clean
+    venv). Then diff the two package-name lists
+    (`sed 's/[<=>\[].*//' | tr A-Z a-z | sort -u`, then `diff`) and list the
+    `<` lines; only a package absent from the resolved dev set needs the same
+    pin added to the dev file, which is the whole fix (`uv pip install --dry-run -r <dev file>` shows it adds only
     that package).
   - When CI logs print only progress dots, count skips per file from them:
     a `<file> ..s..` line plus its continuation lines (no file prefix) belong
     to that file. Compare the per-file `s` count of a base push run and the
-    PR run: a never-run test that now runs shows as one fewer `s` and one
-    more `.` in its file, which is the CI evidence when the log has no test
-    names. The progress-dot total can trail the summary line's skip count
+    PR run as a first signal only: a never-run test that now runs shows as one
+    fewer `s` and one more `.` in its file, but so does removing a skipped
+    test and adding a different passing one. Before citing it as CI evidence,
+    compare test identities and outcomes between the two revisions (a
+    `--collect-only -q` list on each, plus a `-rs` run in the CI-pinned venv)
+    and name the test that went from skipped to passed. The progress-dot total can trail the summary line's skip count
     when lines wrap; use a local `-rs` run in the CI-pinned venv for the list.
   - Enumerate never-runs files over the whole tests tree, not only the files
     a window audit touched: grep every file-level gate form (`importorskip("<dep>")`,
@@ -481,9 +492,13 @@ Lane verdicts are claims. Re-read the code path behind every `drop` /
 - **"Concurrency works" tests that only assert "no exception".** A test that
   gathers N calls to a lock-guarded coroutine and ends with "no error =
   success" passes with the lock replaced by `nullcontext()`. Assert the
-  serialization the lock exists for: with delay `d`, N concurrent waits take
-  at least `(N-1)·d·0.8` (the 0.8 absorbs timer slack), and a state counter the
-  guarded update bumps ends exactly at the call count. Prove it with the
+  serialization the lock exists for, and a state counter the guarded update
+  bumps ending exactly at the call count. Where the guarded section itself
+  contains the delay `d`, N concurrent waits take at least `(N-1)·d·0.8` (the
+  0.8 absorbs timer slack); where the code updates state under the lock and
+  sleeps outside it, that bound does not hold for a correct implementation, so
+  assert the protected operation's ordering instead (record enter/exit events
+  inside the critical section and check no two overlap). Prove it with the
   no-lock mutant, and run the timing test 30x before pushing. Mutate each
   lock-guarded method separately too (drop the lock from `update` only, keep
   it in `wait`): a timing assertion over concurrent waits stays green when a
