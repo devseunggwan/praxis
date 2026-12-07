@@ -203,7 +203,10 @@ audit deletes nothing, and the scope question comes at the end anyway.
   live symbol through the same grep as a positive control, and check log
   strings that merely mention the name (they are hits, not callers). Also check
   the build's entry list and any path-string loaders (`'./src/…/x.ts'` maps)
-  before calling a module orphaned. Report these as "delete test + code", not
+  before calling a module orphaned. Python modules can be loaded by name
+  string (`importlib.import_module(f"pkg.{m}")` over a tuple of names a DAG
+  passes, `python -m pkg.mod` in a manifest), so grep the bare module name
+  in non-test files too; a hit there is a live entrypoint. Report these as "delete test + code", not
   as a test-only drop — removing just the test leaves untested dead code.
   After deleting such a module, re-run the grep for every type and helper it
   imported from its own package (models, parsers): one whose only remaining
@@ -239,7 +242,23 @@ audit deletes nothing, and the scope question comes at the end anyway.
   - Before calling a main-CI skip `never-runs`, map the file against every
     other workflow's pytest targets, including target lists a script prints
     (`scripts/<x>.sh targets`) and grep-built lists — side workflows with the
-    optional dependency often run it.
+    optional dependency often run it. Then read the side job's own `-rs`
+    summary for that test: a side job that has the dependency can still skip
+    it for something else it lacks (a DuckDB extension, Airflow under
+    `--noconftest`), and a test skipped in both jobs runs nowhere.
+  - A package in the prod requirements but missing from the dev/CI
+    requirements makes every `importorskip` of it skip in CI. Diff the two
+    files' package names (`sed 's/[<=>\[].*//' | tr A-Z a-z | sort -u`, then
+    `diff`) and list the `<` lines; adding the same pin to the dev file is the
+    whole fix (`uv pip install --dry-run -r <dev file>` shows it adds only
+    that package).
+  - When CI logs print only progress dots, count skips per file from them:
+    a `<file> ..s..` line plus its continuation lines (no file prefix) belong
+    to that file. Compare the per-file `s` count of a base push run and the
+    PR run: a never-run test that now runs shows as one fewer `s` and one
+    more `.` in its file, which is the CI evidence when the log has no test
+    names. The progress-dot total can trail the summary line's skip count
+    when lines wrap; use a local `-rs` run in the CI-pinned venv for the list.
   - Enumerate never-runs files over the whole tests tree, not only the files
     a window audit touched: grep every file-level gate form (`importorskip("<dep>")`,
     `_HAS_<DEP>`, `skipif(<dep> is None …)`, and conftests that gate a directory),
@@ -459,6 +478,32 @@ Lane verdicts are claims. Re-read the code path behind every `drop` /
   5x per file. Show the mutation that proves the old test vacuous (comment out
   the call → old green, new red) next to the before/after seconds, and report
   it as an accepted trade-off rather than an IMPROVE win.
+- **"Concurrency works" tests that only assert "no exception".** A test that
+  gathers N calls to a lock-guarded coroutine and ends with "no error =
+  success" passes with the lock replaced by `nullcontext()`. Assert the
+  serialization the lock exists for: with delay `d`, N concurrent waits take
+  at least `(N-1)·d·0.8` (the 0.8 absorbs timer slack), and a state counter the
+  guarded update bumps ends exactly at the call count. Prove it with the
+  no-lock mutant, and run the timing test 30x before pushing. Mutate each
+  lock-guarded method separately too (drop the lock from `update` only, keep
+  it in `wait`): a timing assertion over concurrent waits stays green when a
+  different method loses its lock, and a reviewer finds that survivor. Pin
+  each method with an ordering test: hold the lock in one thread (patch the
+  waited call to block on an `Event`), start the other method in a second
+  thread, assert the shared state is unchanged until the event is released,
+  then assert the new state.
+- **"Does nothing when X is unset" tests that only call the method.** When
+  the skipped action swallows its own errors (a best-effort cancel that logs
+  and returns), calling it anyway still passes. Spy the action
+  (`patch.object(Cls, "_action")`) and `assert_not_called()`.
+- **Body-identical tests across two files.** They are true duplicates when
+  both files reach the same object — one module re-exports the other's
+  function or constant (`from a import f  # noqa: F401`) — or both build the
+  same DAG. Keep the copy next to the module the code now lives in, put one
+  line in the dropped class's docstring naming where the case lives, and
+  prove it with one mutant that fails both copies before the drop and the
+  survivor after it. A body-identical case bound to different per-class
+  fixtures (a provider resolver, a template path) is not a duplicate.
 - **Race tests over a fake async client that never yields.** If the fake
   store/boto client completes every call without awaiting, "concurrent"
   coroutines run one after another and a removed conditional-write guard stays
@@ -748,7 +793,11 @@ In the user's language, in chat:
    case cut, a rewritten vacuous test, any production fix) in one scratch
    script: apply each mutation only when the file equals HEAD, run the
    survivor, restore, and confirm `git diff --quiet -- <f>`. Grade those rows
-   PASS and leave the rest Unverified.
+   `PASS(mock)` and leave the rest Unverified. Mutation, CI-pass, lint and
+   never-run-now-PASSED rows are harness evidence, never `PASS(live)`, even
+   when they ran on real CI; `PASS(live)` is only for a run of the shipped
+   code in its runtime (a preview DAG run), and merge gates reject the
+   misgrade.
 9. "Apply all of it" after an audit that listed a trade-off item (seed
    count, sample size) is approval to apply it. Choose the parameter yourself,
    state it in the PR body, and mutation-check that the reduced set still
