@@ -68,9 +68,9 @@ proving a candidate by execution is outside it.
 ## The closed list
 
 Six classes, and nothing outside them is reported. The list is the spec:
-widening it is a separate change to
-[`references/reviewer-brief.md`](references/reviewer-brief.md) and
-`validate_findings.py` together.
+widening it is one change that touches every place the list is pinned, plus
+a live eval, both listed in
+[`references/widening-the-list.md`](references/widening-the-list.md).
 
 | #  | Class                                                      |
 |----|------------------------------------------------------------|
