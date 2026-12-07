@@ -215,7 +215,7 @@ gh pr merge <N> --squash                                   # separate call; no -
 gh pr view <N> --json state,headRefOid                     # MERGED before branch deletion
 git pull origin <base-branch>                              # resolve squash-ancestry gap
 git branch -D <feature-branch>                             # after its tip equals headRefOid
-git push origin --delete <feature-branch>                  # only when delete_branch_on_merge is off
+git push origin --delete <feature-branch>                  # only when delete_branch_on_merge is off and a fresh tip read equals headRefOid; no force flags
 git worktree list --porcelain \
   > "$(git rev-parse --path-format=absolute --git-common-dir)/wt-before-<N>.txt"
 git worktree prune --dry-run -v                             # what would go — read it
