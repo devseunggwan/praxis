@@ -49,6 +49,30 @@ PR whose value is bookkeeping (version pins, catalogs, docs), part 4 also says
 in one line what happens if it is **not** merged — the user asks that before
 approving a low-stakes PR that still triggers a deploy.
 
+Read the base branch's `on: push` workflows before writing part 4. A merge
+that rebuilds and pushes a mutable tag a running service pulls (`:prod`,
+`:latest`) is a production deploy even when no workflow step says "deploy",
+and an unverified build there is a production risk, not something "first
+measured after merge". Match each workflow's `paths:` filter against the
+diff's directories: a change in a shared package can trigger several image
+workflows, and one that writes the new tag back into a GitOps repository
+deploys a shared service, so name each one. A repo with no `on: push` workflow
+can still be built from outside it (a pipeline or build project that uses the
+repo as its source); check that side before writing "no deploy".
+
+For a GitOps PR, read the production Application (and its parent
+app-of-apps) `source.targetRevision`, Helm `valueFiles` and
+`syncPolicy.automated` before writing the merge and deploy order. Trace every
+changed value into the consuming Applications, including a chart that
+inherits another Application's values file. When production automatically
+tracks the PR's base branch, the merge is a production write: finish any
+prerequisite image rollout and verify it on the serving workloads before
+asking for the GitOps merge. Tell a new guard that has not been enabled yet
+apart from an existing guard being disabled; the two need different risk and
+rollback descriptions. A render-only comparison of the pod templates can
+refute a rollout from this diff, but it cannot prove that live pods, mounted
+files or local disks survive an actual sync.
+
 A part 4 claim that the PR's files "do not reach the production image" or
 "do not change prod behaviour" is a negative claim over every build that can
 ship them, not over the one Dockerfile you opened. Enumerate them first
