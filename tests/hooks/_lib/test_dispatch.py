@@ -69,13 +69,13 @@ def test_group_members_count_and_roles():
     # exact-`Bash` entry (#1239), so they are members here and standalone on
     # their remaining matcher.
     members = _dispatch.group_members("PreToolUse", "Bash")
-    assert len(members) == 54, f"expected 54 exact-Bash members, got {len(members)}"
+    assert len(members) == 47, f"expected 47 exact-Bash members, got {len(members)}"
     # every impl path must exist on disk
     for role, name, impl in members:
         assert impl.exists(), f"missing impl for {role}/{name}: {impl}"
     roles = [role for role, _name, _impl in members]
-    assert roles.count("preflight-gate") == 29
-    assert roles.count("advisory-nudge") == 25
+    assert roles.count("preflight-gate") == 24
+    assert roles.count("advisory-nudge") == 23
 
 
 def test_group_members_host_filter():
