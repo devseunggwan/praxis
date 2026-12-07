@@ -138,6 +138,60 @@ When a reviewer finds a new case, add it to the enumeration and re-run the
 **entire** list — not just the one new test. "Unit tests pass" ≠ "surface
 covered". The goal is a review round that discovers nothing new.
 
+**Narrowing a rule is a surface change too.** When a policy change removes or
+relaxes a pattern (e.g. a lint that blocked `PR #N` now allows bare PR refs),
+list the composite inputs the removed pattern caught *as a side effect* —
+`PR 123 review`, `…/pull/N 리뷰`, `PR #123 by Codex`, `pull/88 via Copilot` —
+and add each as a must-fail case before shipping the relaxation. The broad
+pattern was silently covering them, so nothing else in the suite fails when
+they start passing.
+
+**One case table for sibling implementations.** When the same checker exists
+in several repos/languages (Python, JS, TS ports), keep one tab-separated case
+file (`F<TAB>text` must flag, `P<TAB>text` must pass) and a tiny per-language
+runner that imports each checker's match function and prints `ok`/`MISS` per
+line. Run it against every sibling after each change; a gap found in one port
+is almost always in the others.
+
+**Word-order gaps: keep the gate to closed markers, then stop.** When a reviewer
+finds the same two parts in a new order (`by Claude in PR #123` after
+`PR #123 by Claude`), do not add one ordering per round. Widening does not
+converge either: a same-line co-occurrence (`^(?=.*A)(?=.*B)`) draws the false
+positive next round (`consumed by Codex; see PR #123`), and a "making verb …
+by X" rule draws both sides at once (misses `Codex implemented this in PR #123`,
+flags `PR #123 adds the payload consumed by Codex`) — a regex cannot tell who
+authored a clause. Gate only markers whose meaning does not depend on grammar:
+fixed tokens (bot names, round labels, comment ids) and parts that are adjacent
+(`PR #123 by Codex`, `review of PR #123`). After two review rounds on the same
+pattern, or as soon as one round asks for more recall and less false-positive
+at once, stop patching and put the scope to the user: "closed markers only, free
+prose left to the agent rule and human review" versus "keep chasing". Answer the
+remaining findings as out of scope only after that decision. Put each unrelated
+co-occurrence in the table as a must-pass case.
+
+**Lookahead-only patterns match the empty string.** `re.search` / `RegExp.exec`
+returns a match whose text is `""`. If a function returns that text, a caller
+that tests truthiness (`if (match)`) reads the hit as "no finding", and CI
+passes. Return the whole line when the match text is empty. Assert the hit the
+way the real caller tests it (`assert.ok`, not `!== null`). Prove the change
+end to end: commit a probe comment on a throwaway worktree and confirm the real
+CLI exits non-zero.
+
+**Measure a pattern change on the whole tree, not only on the case table.** Load
+the old checker (`git show HEAD:<file>`) and the new one side by side. Run both
+over every comment line in the tracked tree, and list each line whose verdict
+changes. Expect zero changes, or only lines that were already citations. The
+case table proves the new cases; the tree diff shows what else the regex now
+matches. A checker that does not exempt its own file also scans its own
+comments, so describe examples in words there, not as literal strings the rule
+catches.
+
+**Regex shape for optional separators**: never put two optional whitespace
+runs next to each other (`\s*#?\s*\d+`) — with `#` absent the engine splits
+the same spaces between both runs and backtracks polynomially on a long
+whitespace line. Write `\s*(?:#\s*)?\d+`, and add a timing case (the trigger
+word followed by ~30k spaces, no digit) to the shared case table.
+
 ## Limitations
 
 - Enumeration is a discipline, not a solver — it lists variant *families*; the

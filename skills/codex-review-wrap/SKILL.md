@@ -439,8 +439,11 @@ Two traps seen under Hermes:
   turn waiting. A finding the user already deferred in an earlier round is
   named as "already decided" in the next round's ask, not asked again.
 - **Count a round ceiling across the PR, not per finding.** 5j sets no cap
-  of its own (*No round cap* in the Step 5 reference); this applies when the
-  user set one. When the last round under that ceiling still produced
+  of its own (*No round cap* in the Step 5 reference). When the user set
+  none and each round keeps producing new findings, write your own loop
+  line before round 3 (`loop: until a round returns no findings · ceiling
+  5 rounds`) and state it in the report, so the user sees where the rounds
+  will stop. Under either ceiling, when the last round under that ceiling still produced
   findings, ask whether to fix them without another round, and carry the
   SHAs of those fix commits into the anchor's `Unverified` list and the
   merge ask as "not reviewed by codex".

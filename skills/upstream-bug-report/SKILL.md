@@ -75,6 +75,16 @@ on pristine upstream that produced the quoted output.
   uncommitted, and overwritten by the next plugin update.
 - **Confirm the vendor contract from official docs** (the API reference page
   that says the field is required) and keep the URL for the report.
+- **Batch ask ("collect what we hit with tool X and report upstream"):**
+  mine the agent session logs, but count only results shaped like a runtime
+  failure (an `Error:`/stack trace from a run of the tool). Results where an
+  agent *read* the tool's guide or skill docs contain the same error strings
+  and can outnumber real hits, so exclude them. Sort every item into (a) tool
+  defect, (b) our usage or harness (usually most; name the file to fix, do not
+  report), (c) undecidable. Run Steps 2–7 only for (a).
+- **Read the tool's own subcommand help before calling a behavior a bug.** It
+  may already offer the missing behavior in another mode or flag; then the
+  report becomes "the default mode lacks what mode Y does", with both runs.
 
 Done when: the defect is attributed to upstream code with a fresh-process
 positive and negative run, and the vendor contract is cited by URL — or it is
@@ -102,6 +112,13 @@ Do not reproduce on the locally patched tree.
 - **Self-contained:** a throwaway config/home directory, synthetic ids and
   labels, `<checkout>` placeholders — so the repro carries no account names or
   local state.
+- **Closed app, open runtime/SDK in the repo:** shallow sparse-clone the
+  repo's source directory into scratch and grep the code path; cite
+  `<file>` around `L<n>` at the default-branch SHA in the body. A
+  maintainer can act on a named line far faster than on a symptom.
+- **Run the body's commands verbatim** (copy them out of the draft file into a
+  script) after the last edit; a repro you trimmed or re-pathed for the body
+  is a different command until it has been re-run.
 
 Done when: the reproduce command, run on pristine upstream at a named SHA,
 printed the same error you will quote.
@@ -140,6 +157,9 @@ what lets Step 7 run.
 
 Done when: every phrasing and its hit count is listed, and the nearest
 reports are named with one line on how they differ (or "none found").
+Pull the PR corpus too (`gh pr list --state all --limit 500 --json
+number,title,state,body`). When an open issue or PR already covers the ask,
+draft a comment on it with the new data point instead of a new issue.
 
 ### Step 4: Read the target repository's conventions before proposing a title
 
@@ -224,7 +244,11 @@ gh issue view <n> --repo <r> --json title,state,body
 ```
 
 Confirm the title, the OPEN state, and the body length against the local
-file. A body edit after posting is a new public write: show the complete
+file. Strip draft-only header lines (proposed titles, target notes) into a
+separate `*.body.md` before posting. praxis's cross-boundary preflight
+returns a self-check on every public write; when the user's per-action
+approval for that exact write is on record, re-issue the same command
+unchanged — one write per call, so the check covers exactly one post. A body edit after posting is a new public write: show the complete
 revised body and get an explicit approval for it before each
 `gh issue edit --body-file`, then re-read the first lines of the posted
 body. If a hook blocks the title, do not bypass it: return to Step 4,
