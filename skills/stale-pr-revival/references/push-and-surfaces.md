@@ -90,7 +90,11 @@ fresh revival:
    only the head-bound records (the build/synth comparison, the recorded test
    run, the perf-leak record) are redone; any difference (a conflict touched
    PR code) also re-runs the full test suite, lint and typecheck on the new
-   head.
+   head. This comparison only picks the head-bound records: it ignores
+   base-side changes to dependencies and generated files, so it never carries
+   a live row. Re-measure every `PASS(live)` anchor row on the merged head on
+   every base merge, or mark it stale in the anchor (the live-proof rule in
+   [SKILL.md](../SKILL.md)); CI does not replace that measurement.
 3. Revise the anchor in place (new head, record ids, a History line naming
    what was and was not re-measured), post the one-line notice with one
    mention of the reviewer, and wait for CI.
