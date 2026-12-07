@@ -1,6 +1,12 @@
 ---
 name: worktree-merge-cleanup
-description: "Use when merging a PR or removing its worktree safely."
+description: >
+  Merge a PR from the right worktree and clean up after it: remove the clean
+  head worktree, run `gh pr merge --squash` from the base-branch worktree,
+  delete branches only after `MERGED`, use the submodule `--force` path (never
+  `git submodule deinit` a linked worktree: it strips the shared submodule
+  url), guard against the squash-ancestry stale HEAD, and keep each step its
+  own command.
 when_to_use: >
   Triggers on "merge cleanup", "post-merge cleanup", "worktree cleanup",
   "delete-branch merge", "squash-ancestry", "pre-merge worktree", "머지 후 정리",
