@@ -380,11 +380,32 @@ def _tool_failed(content: str) -> bool:
     that ran and failed carries a non-zero `exit_code`. Gates that ask whether a
     call actually ran (the merge gate's executed-merge scan) read `is_error`.
     """
-    data = _parse_json(content)
+    data = _result_envelope(content)
     if not isinstance(data, dict):
         return False
     exit_code = data.get("exit_code")
     return bool(data.get("error")) or (type(exit_code) is int and exit_code != 0)
+
+
+def _result_envelope(content: str) -> Any:
+    """The tool's own JSON envelope at the start of a stored tool result.
+
+    Hermes appends notes to a result after the tool returns, each after a blank
+    line: a subdirectory's AGENTS.md / CLAUDE.md on the first call that enters
+    it, LSP diagnostics, a tool-loop warning, security guidance. The whole row
+    is then not JSON, and a failed call would read as one that ran. Text glued
+    to the envelope with no whitespace between is not such a note, so that
+    row is not read as an envelope.
+    """
+    data = _parse_json(content)
+    if data is not None or not isinstance(content, str):
+        return data
+    text = content.lstrip()
+    try:
+        data, end = json.JSONDecoder().raw_decode(text)
+    except ValueError:
+        return None
+    return data if text[end:end + 1].isspace() else None
 
 
 # Hermes's skill-invocation scaffold markers, byte-identical to the builders in
@@ -573,7 +594,9 @@ def _active_rows(session_id: str, db: Path) -> Optional[List[sqlite3.Row]]:
         return None
 
 
-_SYNC_STATE_VERSION = 1
+# Raised whenever a row renders differently, so a transcript synced before the
+# change is rebuilt rather than kept and appended to.
+_SYNC_STATE_VERSION = 2
 
 
 def _rows_digests(rows: List[sqlite3.Row], last_id: int) -> Tuple[str, str]:
@@ -787,7 +810,7 @@ def session_cwd(session_id: str, db_path: Optional[Path] = None) -> Optional[str
                 if call_id:  # an id-less call cannot be paired with its result
                     recorded[call_id] = not (isinstance(args, dict) and args.get("workdir"))
         elif row["tool_call_id"] and recorded.get(str(row["tool_call_id"])):
-            data = _parse_json(row["content"])
+            data = _result_envelope(row["content"])
             moved = data.get("cwd") if isinstance(data, dict) else None
             if isinstance(moved, str) and moved.strip():
                 cwd = moved
