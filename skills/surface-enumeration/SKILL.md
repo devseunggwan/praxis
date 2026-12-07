@@ -138,6 +138,26 @@ When a reviewer finds a new case, add it to the enumeration and re-run the
 **entire** list — not just the one new test. "Unit tests pass" ≠ "surface
 covered". The goal is a review round that discovers nothing new.
 
+**Word-order gaps: keep the gate to closed markers, then stop.** When a
+reviewer finds the same two parts in a new order (`by Claude in PR #123` after
+`PR #123 by Claude`), do not add one ordering per round. Widening does not
+converge either: a same-line co-occurrence (`^(?=.*A)(?=.*B)`) draws the false
+positive next round (`consumed by Codex; see PR #123`), and a "making verb …
+by X" rule draws both sides at once (it misses
+`Codex implemented this in PR #123` and flags
+`PR #123 adds the payload consumed by Codex`). A regex cannot
+tell who authored a clause. After two review rounds on the same pattern, or as
+soon as one round asks for more recall and fewer false positives at once, stop
+patching and put the scope to the user before narrowing anything: "closed
+markers only, free prose left to the agent rule and human review" versus "keep
+chasing". Until the user answers, keep the coverage the gate has today (a
+phrase it flags now, such as `Codex implemented this in PR #123`, stays
+flagged). Once the user picks closed markers, gate only markers whose meaning
+does not depend on grammar: fixed tokens (bot names, round labels, comment
+ids) and parts that are adjacent (`PR #123 by Codex`, `review of PR #123`).
+Answer the remaining findings as out of scope only after that decision, and
+put each unrelated co-occurrence in the case list as a must-pass case.
+
 ## Limitations
 
 - Enumeration is a discipline, not a solver — it lists variant *families*; the
