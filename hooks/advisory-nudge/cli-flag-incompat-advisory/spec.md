@@ -151,7 +151,7 @@ scope: on a host outside `GH_FLAG_HOSTS` the `gh` check does not run.
 `gh <subcommand>` invocations that supply a flag not in the subcommand's
 accepted set, emitting `permissionDecision: "deny"` before the command executes.
 
-#### Why this exists
+### Why this exists
 
 Claude routinely pattern-matches a flag from one subcommand to another where
 it doesn't exist (e.g. `--base` on `gh issue list`, `--include-prs` on
@@ -161,7 +161,7 @@ pattern to cover unknown-flag mistakes structurally across all listed
 subcommands. Flag compatibility table sourced from `gh <subcmd> --help` output
 (verified live — see PR #176 for captured --help outputs).
 
-#### What is blocked
+### What is blocked
 
 The hook uses the same role-aware structural tokenization
 (`_hook_utils.tokenize_with_roles`, issue #263) as sibling hooks. Only subcommands
@@ -185,7 +185,7 @@ pass through silently (fail-open). Inherited flags (`--help`, `-R/--repo`,
 | `gh pr comment 1 --body "note --base flag"` | **PASS** (flag text inside quoted string) |
 | Non-Bash tool (`Read`, `Write`, etc.) | **PASS** |
 
-#### Covered subcommands
+### Covered subcommands
 
 Validated against the static compatibility table (flags sourced from `gh --help`,
 verified 2026-05-11):
@@ -202,7 +202,7 @@ verified 2026-05-11):
 | `gh issue comment` | `--body`, `--edit-last`, `--delete-last` |
 | `gh pr comment` | `--body`, `--edit-last`, `--delete-last` |
 
-#### Relationship to block-gh-state-all
+### Relationship to block-gh-state-all
 
 `block-gh-state-all` blocks the specific value `--state all` on `gh search`
 subcommands (a value-level check). This hook blocks unknown flag *names*
@@ -210,7 +210,7 @@ subcommands (a value-level check). This hook blocks unknown flag *names*
 precedence ensures the user sees the first denial reason. Removing either
 hook does not break the other.
 
-#### Response
+### Response
 
 ```json
 {
@@ -222,7 +222,7 @@ hook does not break the other.
 }
 ```
 
-#### Rewrite arm — `PRAXIS_GH_FLAG_VERIFY_REWRITE=1` (issue #1334)
+### Rewrite arm — `PRAXIS_GH_FLAG_VERIFY_REWRITE=1` (issue #1334)
 
 Off by default. Exported as `1` (surrounding whitespace is stripped before the
 comparison), a deny whose offending flag has exactly one plausible correction
@@ -261,7 +261,7 @@ Each firing is recorded in the fire ledger with decision `rewrite`
 decision is measured on — and for an arm that guesses, that measurement is the
 whole basis for ever promoting it.
 
-#### Tests
+### Tests
 
 ```bash
 bash tests/hooks/advisory-nudge/test_cli_flag_incompat_advisory_gh.sh

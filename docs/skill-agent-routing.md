@@ -2,8 +2,8 @@
 
 Which skill, agent, or model tier to reach for, by task phase. This is
 on-demand reference knowledge, kept out of always-loaded rule files. It used
-to live in the `model-routing-advisory` hook spec; that hook was removed in
-#1685 (no recorded escalation in the 2026-12 sunset re-audit), and the table
+to live in the `model-routing-advisory` hook spec; issue #1685 removed that
+hook (no recorded escalation in the 2026-12 sunset re-audit), and the table
 moved here unchanged because other rules and hooks cite it.
 
 ## Plan (decide what/how)

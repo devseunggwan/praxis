@@ -266,14 +266,15 @@ main/dev/prod.
 The *Issue-Driven Worktree Workflow* rule ([`ETHOS.md` → Rules praxis carries](../../../ETHOS.md#rules-praxis-carries))
 requires every code change to live in a dedicated issue + branch + worktree.
 Existing hooks (`pre-edit-protected-branch-guard`) guard against dirty-tree
-or PR-workflow signal situations. This hook adds a complementary gate:
+or PR-workflow signal situations. This check adds a complementary gate:
 **opt-in, repo-scoped, extension-filtered** blocking to enforce that no source
 file in a configured repo is edited while the repo sits on a base branch.
 
-The key difference from `pre-edit-protected-branch-guard`:
-- This hook is **opt-in** (default no-op; requires `PRAXIS_WORKTREE_ENFORCED_REPOS`)
-- This hook is **extension-aware** (only blocks source files, not markdown/JSON)
-- This hook fires on **branch state alone**, without requiring a dirty tree
+The key difference from the protected-branch paths of this hook:
+
+- This check is **opt-in** (default no-op; requires `PRAXIS_WORKTREE_ENFORCED_REPOS`)
+- This check is **extension-aware** (only blocks source files, not markdown/JSON)
+- This check fires on **branch state alone**, without requiring a dirty tree
 
 The opposite defaults are a deliberate **two-tier design** (issue #1159):
 the guard is the default-on generic safety net (protected branches only,
@@ -322,10 +323,10 @@ interfere with projects that have not been explicitly enrolled.
 
 | Variable | Default | Description |
 | ---------- | --------- | ------------- |
-| `PRAXIS_WORKTREE_ENFORCED_REPOS` | _(empty — no-op)_ | Comma-separated repo identifiers. Match by basename (`praxis`) or `org/repo` (`myorg/praxis`). |
+| `PRAXIS_WORKTREE_ENFORCED_REPOS` | *(empty — no-op)* | Comma-separated repo identifiers. Match by basename (`praxis`) or `org/repo` (`myorg/praxis`). |
 | `PRAXIS_WORKTREE_BASE_BRANCHES` | `main,dev,prod` | Comma-separated branch names that trigger the block. |
 | `PRAXIS_WORKTREE_SOURCE_EXTENSIONS` | `py,ts,tsx,go,sql` | Comma-separated extensions without leading dot. Compound extensions like `j2.sql` are supported. |
-| `PRAXIS_HOOK_BYPASS_WORKTREE_GATE` | _(unset)_ | Set to any non-empty value to bypass for this session. |
+| `PRAXIS_HOOK_BYPASS_WORKTREE_GATE` | *(unset)* | Set to any non-empty value to bypass for this session. |
 
 ### Repo identifier matching
 
@@ -352,7 +353,7 @@ target file's basename (no leading dot):
 Block is signaled via stderr (using the standard `block_message.py` helper)
 and exit code 2. Example output:
 
-```
+```text
 ⚠️ WORKTREE-EDIT-GATE blocked
 
 Why: editing a source file on base branch 'main' in 'praxis' — the Issue-Driven Worktree Workflow requires a dedicated issue + branch + worktree before writing code on base branches
