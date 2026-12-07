@@ -73,7 +73,7 @@ file that holds its full procedure: [probe](references/probe.md) (Step 1),
 
 Findings live on three surfaces and no single command covers them. Run all
 three before writing a word of the briefing: `gh pr checks <N>`; `gh pr view
-<N> --json mergeable,mergeStateStatus,isDraft,headRefOid,reviews,comments`;
+<N> --json mergeable,mergeStateStatus,reviewDecision,isDraft,headRefOid,reviews,comments`;
 and the paginated `reviewThreads` GraphQL query (the inline threads #2 does
 not include). Both `gh pr view` lists stop at 100 rows without saying so, and
 an empty thread list counts only after the same query printed rows on a PR
@@ -81,8 +81,16 @@ known to have threads. Exact commands, the pagination and fork rules:
 [references/probe.md](references/probe.md).
 
 Stop before asking while CI is pending or failing or a review bot still runs on
-the head. Ask only when `mergeable` is `MERGEABLE` **and** `mergeStateStatus` is
-`CLEAN` or `HAS_HOOKS`, and treat `isDraft` as not ready. Read which commit each
+the head. An empty check list is not a green one: write "CI success" only when
+`statusCheckRollup` (or `gh api repos/<o>/<r>/commits/<head>/check-runs --jq
+.total_count`) has rows on this head; with zero rows write "no CI ran on this
+head", since a filter that prints failing and pending names prints nothing in
+both cases. Ask only when `mergeable` is `MERGEABLE` **and** `mergeStateStatus` is
+`CLEAN` or `HAS_HOOKS`, and treat `isDraft` as not ready. `MERGEABLE` alone
+means only "no conflict": with `reviewDecision: REVIEW_REQUIRED` the plain
+`gh pr merge` is still refused by branch policy. On `BLOCKED` with every check
+green, settle the policy (ruleset, code owners, bypass right, a slash-command
+merge path) through the `BLOCKED` rows of the failure table before any ask. Read which commit each
 human approval covers, count the base commits that landed since the branch was
 cut, and re-probe live before answering "did you check?". The table of merge
 states, the semantic-overlap check and when to `update-branch` are in the same
