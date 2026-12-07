@@ -62,14 +62,11 @@ here.
 """
 from __future__ import annotations
 
-import importlib.util
-import io
 import sys
-from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from types import ModuleType
 from typing import Callable, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "_lib"))
+import _folded_check  # type: ignore[import-not-found]  # noqa: E402
 from _hook_runtime import fail_open, member_host  # type: ignore[import-not-found]  # noqa: E402
 from _payload import read_bash_payload  # type: ignore[import-not-found]  # noqa: E402
 from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
@@ -291,41 +288,6 @@ _HERE = Path(__file__).resolve().parent
 GH_FLAG_HOSTS = frozenset({"claude", "codex"})
 
 
-def _load_gh_flags() -> ModuleType:
-    name = "_praxis_cli_flag_incompat_gh_flags"
-    if name in sys.modules:
-        return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, _HERE / "gh_flags.py")
-    if spec is None or spec.loader is None:
-        raise ImportError("cli-flag-incompat-advisory check gh_flags not loadable")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def _run_check(main_fn: Callable[[], int], payload_raw: str) -> tuple[int, str, str]:
-    """Run a check's `main()` on the payload; (exit, stdout, stderr).
-
-    The check's own `fail_open` wrapper is peeled off: it would record a fire
-    per check, and this hook's `main()` already records one per call.
-    """
-    inner = getattr(main_fn, "__wrapped__", main_fn)
-    out, err = io.StringIO(), io.StringIO()
-    saved_stdin = sys.stdin
-    sys.stdin = io.StringIO(payload_raw)
-    try:
-        with redirect_stdout(out), redirect_stderr(err):
-            rc = inner() or 0
-    except SystemExit as exc:
-        rc = exc.code if isinstance(exc.code, int) else 0
-    except Exception as exc:  # noqa: BLE001 - fail open, but say which check broke
-        return 0, "", f"[cli-flag-incompat-advisory] gh_flags failed open: {type(exc).__name__}: {exc}\n"
-    finally:
-        sys.stdin = saved_stdin
-    return rc, out.getvalue(), err.getvalue()
-
-
 @fail_open
 def main() -> int:
     payload_raw = sys.stdin.read()
@@ -334,17 +296,13 @@ def main() -> int:
         # A deny or a rewrite from the gh check settles the call: a deny stops
         # it, and a rewrite only fires on a single `gh` segment, which none of
         # the advisory checks below match.
-        rc, out, err = _run_check(_load_gh_flags().main, payload_raw)
+        gh_flags = _folded_check.load(_HERE / "gh_flags.py", "_praxis_cli_flag_incompat_gh_flags")
+        rc, out, err = _folded_check.run(gh_flags.main, payload_raw, "cli-flag-incompat-advisory gh_flags")
         sys.stderr.write(err)
         if rc == 2 or out.strip():
             sys.stdout.write(out)
             return rc
-    saved_stdin = sys.stdin
-    sys.stdin = io.StringIO(payload_raw)
-    try:
-        return _advise()
-    finally:
-        sys.stdin = saved_stdin
+    return _folded_check.replay_stdin(payload_raw, _advise)
 
 
 def _advise() -> int:
