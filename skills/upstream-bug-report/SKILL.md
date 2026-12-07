@@ -102,6 +102,13 @@ Do not reproduce on the locally patched tree.
 - **Self-contained:** a throwaway config/home directory, synthetic ids and
   labels, `<checkout>` placeholders — so the repro carries no account names or
   local state.
+- **Run the body's commands verbatim** after the last edit to the draft:
+  copy them out of the draft file into a script and run that. A repro you
+  trimmed or re-pathed for the body is a different command until it has been
+  re-run. The only allowed edit is filling a placeholder such as `<checkout>`
+  with the scratch checkout path: make it in the script, and keep the
+  substitution (`<checkout>` → `<scratch path>`) next to the run's output so
+  the run can be matched to the body.
 
 Done when: the reproduce command, run on pristine upstream at a named SHA,
 printed the same error you will quote.
