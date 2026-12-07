@@ -118,7 +118,11 @@ Do not reproduce on the locally patched tree.
   maintainer can act on a named line far faster than on a symptom.
 - **Run the body's commands verbatim** (copy them out of the draft file into a
   script) after the last edit; a repro you trimmed or re-pathed for the body
-  is a different command until it has been re-run.
+  is a different command until it has been re-run. The only allowed edit is
+  filling a placeholder such as `<checkout>` with the scratch checkout path:
+  make it in the script, and keep the substitution (`<checkout>` →
+  `<scratch path>`) next to the run's output so the run can be matched to the
+  body.
 
 Done when: the reproduce command, run on pristine upstream at a named SHA,
 printed the same error you will quote.
@@ -155,11 +159,22 @@ they differ — those go into the body too. praxis's
 without a prior search whose keywords overlap the title, so this step is also
 what lets Step 7 run.
 
-Done when: every phrasing and its hit count is listed, and the nearest
-reports are named with one line on how they differ (or "none found").
-Pull the PR corpus too (`gh pr list --state all --limit 500 --json
-number,title,state,body`). When an open issue or PR already covers the ask,
-draft a comment on it with the new data point instead of a new issue.
+Pull the PR corpus too, from the same repository:
+
+```bash
+gh pr list --repo <r> --state all --limit 500 --json number,title,state,body \
+  > "$TMPDIR/<r>-prs.json"
+```
+
+When the count equals `--limit`, the corpus is cut off: raise `--limit` and
+run it again until the count comes back below it, then filter it locally with
+the same phrasings. When an open issue or PR already covers the ask, draft a
+comment on it with the new data point instead of a new issue; Steps 6 and 7
+then ask for and post that comment.
+
+Done when: every phrasing and its hit count is listed for issues and PRs
+(with the corpus counts under their limits), and the nearest reports are named
+with one line on how they differ (or "none found").
 
 ### Step 4: Read the target repository's conventions before proposing a title
 
@@ -234,7 +249,13 @@ If the approval prompt times out, do not retry on your own. Report the issue
 as not posted, keep the body file, and re-ask only when the user explicitly
 requests it — re-running Step 3 first.
 
-Done when: the user picked an option for this exact title and body.
+When Step 3 found an existing issue or PR that covers the ask, the draft is a
+comment on it, and the question names that target: "Post comment on
+<owner>/<repo>#<n>", "Edit draft", "Keep comment file only". It is a separate
+public write and needs its own explicit approval, like an issue.
+
+Done when: the user picked an option for this exact title and body (or this
+exact comment and target).
 
 ### Step 7: Post and verify
 
@@ -257,8 +278,14 @@ propose the new title, and re-ask.
 Report the URL, that the local fix is still uncommitted and local-only, and
 whether a running server process must restart to pick up the local fix.
 
-Done when: the posted issue's title, state, and body length match the
-approved draft, and the report names the local-fix status.
+For an approved comment on an existing report, post it instead of an issue
+(`gh issue comment <n> --repo <r> --body-file <comment.md>`, or
+`gh pr comment <n> --repo <r> --body-file <comment.md>` for a PR), read it
+back (`gh issue view <n> --repo <r> --comments`), and report its URL.
+
+Done when: the posted issue's title, state, and body length (or the posted
+comment's text and target) match the approved draft, and the report names the
+local-fix status.
 
 ### Step 8: Vet a contributor's fix PR
 
