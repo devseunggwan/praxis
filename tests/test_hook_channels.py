@@ -165,8 +165,9 @@ def test_a_known_hook_of_each_channel_classifies_as_expected() -> None:
     """Anchors the derivation to bodies a reader can open and check."""
     by_name = _entries_by_name()
     expected = {
-        # opt-in rewrite arm plus its deny fallback (#1399)
-        "gh-flag-verify": ["decision", "rewrite"],
+        # opt-in rewrite arm plus its deny fallback (#1399), read from the
+        # gh_flags check module beside the hook body (#1685)
+        "cli-flag-incompat-advisory": ["decision", "rewrite", "stderr"],
         # a Stop advisory with no block path: reaches the user, not the model
         "completion-signal-gate": ["system-msg"],
         # the exit-0 stderr advisory class this census was opened for

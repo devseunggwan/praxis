@@ -14,7 +14,7 @@ is purely attention-shifting for the LLM's next reasoning step — the hook
 ### Why this exists
 
 Some friction patterns can be matched with structural enforcement (e.g.
-`block-gh-state-all`, `gh-flag-verify`). Others — like "verify the CLI flag
+`block-gh-state-all`, the `gh` flag check of `cli-flag-incompat-advisory`). Others — like "verify the CLI flag
 before using it" — only show up as soft-textual rules in memory files. Without a hook,
 Claude only retrieves those memories *after* a failure, not while
 constructing the tool call. This hook surfaces them at decision-construction

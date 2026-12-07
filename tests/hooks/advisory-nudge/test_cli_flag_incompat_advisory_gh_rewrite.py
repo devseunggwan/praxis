@@ -1,7 +1,9 @@
-"""Rewrite arm of gh-flag-verify — issue #1334.
+"""Rewrite arm of the gh flag check (formerly gh-flag-verify) — issue #1334.
 
-The deny behaviour itself is covered by the sibling shell test; this file
-covers only what the arm adds, and the input surface it has to survive:
+Drives the check through cli-flag-incompat-advisory's entry point, which runs
+it since #1685. The deny behaviour itself is covered by the sibling shell
+test; this file covers only what the arm adds, the input surface it has to
+survive, and the host scope the merge kept:
 
   fires         exactly one allowed long flag one edit away, and the offending
                 token carried a value (inline or as the next word)
@@ -13,6 +15,7 @@ covers only what the arm adds, and the input surface it has to survive:
                 a compound command
                 a command carrying a line continuation
   arm switch    unset / "0" / "1"
+  host scope    the check runs standalone and on claude / codex, not elsewhere
 """
 from __future__ import annotations
 
@@ -24,12 +27,19 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
-HOOK_PATH = REPO_ROOT / "hooks" / "preflight-gate" / "gh-flag-verify" / "impl.py"
+HOOK_DIR = REPO_ROOT / "hooks" / "advisory-nudge" / "cli-flag-incompat-advisory"
 
-spec = importlib.util.spec_from_file_location("gh_flag_verify", HOOK_PATH)
-assert spec is not None and spec.loader is not None
-hook = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hook)  # type: ignore[union-attr]
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+    return module
+
+
+hook = _load("cli_flag_incompat_advisory", HOOK_DIR / "impl.py")
+check = _load("cli_flag_incompat_advisory_gh_flags", HOOK_DIR / "gh_flags.py")
 
 ENV = "PRAXIS_GH_FLAG_VERIFY_REWRITE"
 
@@ -143,27 +153,54 @@ def test_a_valid_command_is_untouched(monkeypatch, capsys):
     assert _run(monkeypatch, capsys, "gh pr list --state open") == (0, {})
 
 
+# --- host scope kept from gh-flag-verify's `hosts` ---------------------------
+
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_the_gh_check_runs_on_the_hosts_gh_flag_verify_had(monkeypatch, capsys, host):
+    monkeypatch.setattr(hook, "member_host", lambda: host)
+    rc, out = _run(monkeypatch, capsys, "gh issue list --base main", arm=None)
+    assert rc == 2
+    assert _hso(out)["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("host", ["hermes", "cursor"])
+def test_the_gh_check_does_not_run_on_other_hosts(monkeypatch, capsys, host):
+    monkeypatch.setattr(hook, "member_host", lambda: host)
+    assert _run(monkeypatch, capsys, "gh issue list --base main", arm=None) == (0, {})
+
+
+def test_the_advisory_checks_still_run_after_a_silent_gh_check(monkeypatch, capsys):
+    """stdin is consumed once and replayed to the advisory checks."""
+    payload = {"tool_name": "Bash",
+               "tool_input": {"command": "kubectl --use-protocol-buffers get pods"}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    assert hook.main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "[cli-flag-incompat-advisory] kubectl deprecated flag" in captured.err
+
+
 # --- unique_near_miss --------------------------------------------------------
 
 def test_two_candidates_one_edit_away_produce_no_correction():
     allowed = {"--state": True, "--stats": True}
-    assert hook.unique_near_miss("--stat", allowed, True) is None
+    assert check.unique_near_miss("--stat", allowed, True) is None
 
 
 def test_one_candidate_one_edit_away_produces_it():
     allowed = {"--state": True, "--limit": True}
-    assert hook.unique_near_miss("--stat", allowed, True) == "--state"
+    assert check.unique_near_miss("--stat", allowed, True) == "--state"
 
 
 def test_a_short_flag_never_produces_a_correction():
     # `-b` sits one edit from every other single letter, so uniqueness here
     # says nothing about what was meant.
-    assert hook.unique_near_miss("-b", {"-B": False, "--base": True}, True) is None
+    assert check.unique_near_miss("-b", {"-B": False, "--base": True}, True) is None
 
 
 @pytest.mark.parametrize("offender", ["--sta", "--staaate", "--limit"])
 def test_a_flag_more_than_one_edit_away_is_not_a_near_miss(offender):
-    assert hook.unique_near_miss(offender, {"--state": True}, True) is None
+    assert check.unique_near_miss(offender, {"--state": True}, True) is None
 
 
 @pytest.mark.parametrize("a,b,expected", [
@@ -174,4 +211,4 @@ def test_a_flag_more_than_one_edit_away_is_not_a_near_miss(offender):
     ("--st", "--state", False),     # two insertions
 ])
 def test_edit_distance_1(a, b, expected):
-    assert hook._edit_distance_1(a, b) is expected
+    assert check._edit_distance_1(a, b) is expected

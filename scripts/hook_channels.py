@@ -194,15 +194,19 @@ def channels_for_hook(repo_root: Path, entries: list[dict]) -> list[str]:
     A hook registered on several events shares one body, so the union is over
     identical sources in the normal case. It is still a union rather than a
     first-entry read, because a multi-event hook may ship one body per event.
+    Check modules beside the body (`merge-gate`, and the hooks folded into
+    another in #1685) write their own decisions, so they are read too.
     """
     found: set[str] = set()
     seen: set[Path] = set()
     for entry in entries:
-        path = hook_body_path(repo_root, entry)
-        if path in seen or not path.exists():
-            continue
-        seen.add(path)
-        found.update(channels_for_source(path.read_text(), path.suffix))
+        body = hook_body_path(repo_root, entry)
+        checks = sorted(p for p in body.parent.glob("*.py") if p != body)
+        for path in [body, *checks]:
+            if path in seen or not path.exists():
+                continue
+            seen.add(path)
+            found.update(channels_for_source(path.read_text(), path.suffix))
     return [name for name in CHANNEL_ORDER if name in found]
 
 

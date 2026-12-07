@@ -393,7 +393,6 @@ LEGACY_UNMIGRATED = {
     "block-pr-without-precommit-evidence",
     "commit-title-length-check",
     "cross-boundary-preflight",
-    "gh-flag-verify",
     # Moved here from advisory-nudge with merge-gate (issue #1650); this lint
     # never covered it there, and its strict-mode stderr block is hand-rolled.
     "merge-gate/menu",

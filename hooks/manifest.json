@@ -501,27 +501,15 @@
       "timeout": 10
     },
     {
-      "name": "gh-flag-verify",
-      "role": "preflight-gate",
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "hosts": [
-        "claude",
-        "codex"
-      ],
-      "timeout": 5,
-      "review_by": "2027-01-06",
-      "mode": {
-        "rewrite_env": "PRAXIS_GH_FLAG_VERIFY_REWRITE"
-      }
-    },
-    {
       "name": "cli-flag-incompat-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07"
+      "review_by": "2027-03-07",
+      "mode": {
+        "rewrite_env": "PRAXIS_GH_FLAG_VERIFY_REWRITE"
+      }
     },
     {
       "name": "inspection-chain-advisory",

@@ -89,7 +89,7 @@ def test_group_members_host_filter():
     claude = _dispatch.group_members("PreToolUse", "Bash", host="claude")
     codex = _dispatch.group_members("PreToolUse", "Bash", host="codex")
 
-    assert len(unfiltered) == 48  # host=None -> canonical, unfiltered view
+    assert len(unfiltered) == 47  # host=None -> canonical, unfiltered view
     # the only host-restricted Bash members are the 7 claude-only guards
     assert names(claude) == names(unfiltered)
     assert "block-commit-without-codex-review" not in names(codex)
@@ -99,7 +99,7 @@ def test_group_members_host_filter():
     assert "question-turn-mutation-gate" not in names(codex)
     assert "cited-rule-gate" not in names(codex)
     assert "rejected-call-probe-gate" not in names(codex)
-    assert len(codex) == 41
+    assert len(codex) == 40
 
 
 # --------------------------------------------------------------------------- #

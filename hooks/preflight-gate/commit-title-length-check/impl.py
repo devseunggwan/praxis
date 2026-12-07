@@ -83,7 +83,7 @@ _GH_TIMEOUT_SEC = 5
 
 # gh global flags that consume one separate-token argument. Same set
 # duplicated across ~11 sibling hooks in this repo (merge-gate (approval check),
-# merge-gate (worktree check), gh-flag-verify, etc.) — established repo
+# merge-gate (worktree check), cli-flag-incompat-advisory/gh_flags, etc.) — established repo
 # convention keeps this local rather than extracted to _lib.
 _GH_GLOBAL_FLAGS_WITH_ARG = frozenset({
     "-R", "--repo",

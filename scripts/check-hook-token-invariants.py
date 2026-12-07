@@ -97,8 +97,8 @@ INVARIANTS: list[dict] = [
     {
         "token": "PRAXIS_GH_FLAG_VERIFY_REWRITE",
         "scan_pattern": "PRAXIS_GH_FLAG_VERIFY_REWRITE",
-        "scan": "hooks/preflight-gate/gh-flag-verify/impl.py",
-        "doc": "hooks/preflight-gate/gh-flag-verify/spec.md",
+        "scan": "hooks/advisory-nudge/cli-flag-incompat-advisory/gh_flags.py",
+        "doc": "hooks/advisory-nudge/cli-flag-incompat-advisory/spec.md",
     },
 ]
 
