@@ -89,6 +89,23 @@ Walk the checklist and write down each variant that applies. Do not stop at the
   explicit fail-open.
 - **Encoding / container / integrity**: alternate encodings, wrapped/nested
   container formats, missing field, truncated/corrupt payload.
+- **Empty match text** (regex checkers): a lookahead-only pattern
+  (`^(?=.*A)(?=.*B)`) matches the empty string, so `re.search` /
+  `RegExp.exec` returns a hit whose text is `""`. If the checker returns that
+  text, a caller that tests truthiness (`if (match)`) reads the hit as "no
+  finding", and CI passes. Return a value that is truthy for every hit (the
+  whole line when the match text is empty, and a fixed marker such as
+  `"<empty line>"` when the flagged line is itself empty), or change the caller
+  to test `match is not None` / `!== null`. Assert the hit the way the real
+  caller tests it (`assert.ok`, not `!== null`, while the caller tests
+  truthiness), keep an empty-line case when the rule can flag one, and prove
+  the change end to end: commit a probe comment on a throwaway worktree and
+  confirm the real CLI exits non-zero.
+- **Backtracking on long input** (regex checkers): never put two optional
+  whitespace runs next to each other (`\s*#?\s*\d+`). With `#` absent, the
+  engine splits the same spaces between both runs and backtracks polynomially
+  on a long whitespace line. Write `\s*(?:#\s*)?\d+`, and add a timing case
+  (the trigger word followed by ~30k spaces, no digit) to the case list.
 
 Cover **both** dimensions: semantic coverage (count/threshold math) does NOT
 substitute for syntactic coverage (the variants above), and vice versa. Scope
