@@ -38,8 +38,10 @@ FINDING = {"class": "C1", "file": "x.py", "line": 2, "evidence": "fetch(i)", "co
 FAKE_GH = """#!/usr/bin/env bash
 state="$FAKE_STATE"
 case "$1 $2" in
-  "pr view") echo "$(cat "$state/url") $(cat "$state/head")" ;;
-  "pr diff") cat "$state/diff" ;;
+  "pr view") base=""; [[ "$*" == *baseRefName* ]] && base=" main"
+             echo "$(cat "$state/url") $(cat "$state/head")$base" ;;
+  "pr diff") if [ -f "$state/too_large" ]; then echo "HTTP 406: PullRequest.diff too_large" >&2; exit 1; fi
+             cat "$state/diff" ;;
   *) exit 1 ;;
 esac
 """
@@ -170,6 +172,32 @@ def test_run_writes_the_record_the_merge_gate_accepts(env):
     record = json.loads(_record_file(env).read_text())
     assert set(record) == {"url", "head", "diff_sha256", "recorded_at", "envelope"}
     assert record["head"] == env["head"] and record["url"] == URL
+
+
+def test_run_diffs_its_checkout_when_github_refuses_the_diff(env, tmp_path):
+    repo = env["repo"]
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+    (repo / "x.py").write_text("for i in items:\n    fetch(i)\n    store(i)\n")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "pr")
+    env["head"] = _git(repo, "rev-parse", "HEAD").strip()
+    (env["state"] / "head").write_text(env["head"])
+    (env["state"] / "too_large").write_text("")
+    _reviewer_says(env, json.dumps({"repo_root": str(repo), "findings": [FINDING]}))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert Path(_diff_path(env)).read_text() == _git(repo, "diff", f"origin/main...{env['head']}")
+    assert "+    store(i)" in Path(_diff_path(env)).read_text()
+    assert _gate(env) == 0
+
+
+def test_prepare_without_a_checkout_names_in_when_github_refuses_the_diff(env):
+    (env["state"] / "too_large").write_text("")
+    result = _recorder(env, "prepare", "--pr", URL)
+    assert result.returncode == 1
+    assert "too_large" in result.stderr and "--in" in result.stderr
 
 
 def test_run_record_matches_prepare_and_commit(env, tmp_path):

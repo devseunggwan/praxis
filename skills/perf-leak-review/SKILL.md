@@ -68,9 +68,47 @@ proving a candidate by execution is outside it.
 ## The closed list
 
 Six classes, and nothing outside them is reported. The list is the spec:
-widening it is a separate change to
-[`references/reviewer-brief.md`](references/reviewer-brief.md) and
-`validate_findings.py` together.
+widening it is one change that touches every place the list is pinned, or CI
+and the live eval disagree with the brief:
+[`references/reviewer-brief.md`](references/reviewer-brief.md) (definition,
+signal, and the class's absence check in the read budget),
+`validate_findings.py` (`DEFECT_CLASSES` and its `C1..Cn` messages),
+`record_review.py` (`_CLASSES`, a separate tuple that feeds the anchor-row
+counts), this file (table, Step 4/5 wording, the summary line, the
+description's class count, *Limitations*), `references/repo-wide-sweep.md`
+(hotspot list and summary line), the class count in the repo's `AGENTS.md`
+skill row and `docs/skills.md`, and the tests: the fixture inventory and
+planted-class list in `tests/test_perf_leak_review_fixtures.py`, the
+validator test's out-of-list probe (move it to the next unused number, since
+the old probe is now a valid class), and the anchor-row string in
+`tests/hooks/preflight-gate/test_merge_gate_perfleak.py`. Grep
+`C1\.\.C6|six|"C6"|C6:` (with the current last class) to find them. Add the
+new class as a fixture pair that shares one byte-identical `change.diff`: the
+planted half, and a clean half whose bound sits in a file the diff never
+touches, so a reviewer that reads only the diff fails the pair. Keep the brief
+free of identifiers the fixtures declare (the shape test rejects a leak), and
+re-pad the `AGENTS.md` table row to the column width (markdownlint MD060).
+A requested class whose name has two readings ("context pollution": model
+prompt growth vs. unreset `contextvars`/thread-local state) is settled with
+the user before drafting it. Word the new class's absence check per path: a
+bound clears only the calls whose path applies it (a window behind a flag or
+on one call site leaves the others open), never "a reachable bound" or "every
+call sends all of it", which let a partial bound clear the whole finding and
+is the first thing a bot reviewer flags.
+
+Measure the widened list live before the PR anchor: run
+`scripts/perf-leak-review-eval.sh prepare <fixture> <results>/<name>` for
+every fixture, dispatch one reviewer per fixture in a single delegation call
+(on Hermes, one `delegate_task` with one task each, told to use read/search
+tools only), write each envelope to `<results>/<name>/envelope.json`, then
+`score` each. Recall is every planted class, and every clean control draws 0
+findings with the tree porcelain-clean. Check that the clean half's reviewer
+actually opened the bounding file before counting its empty envelope as a pass.
+Any later edit to the brief (a review-round wording fix) re-runs the whole
+eval on the new head, since every fixture's result depends on the brief text.
+When the merge-gate record for the same PR is due in that turn, run
+`record_review.py prepare` first and add the PR review as one more task in the
+same `delegate_task` batch, so the turn's single delegation covers both.
 
 | #  | Class                                                      |
 |----|------------------------------------------------------------|
@@ -98,16 +136,44 @@ One such caller ships in praxis: the merge-gate `perfleak` check
 wraps this skill's run, so the skill itself still writes nothing:
 
 ```bash
-"${CLAUDE_SKILL_DIR}/record_review.py" prepare --pr <PR URL>   # prints the diff path
+"${CLAUDE_SKILL_DIR}/record_review.py" prepare --pr <PR URL>   # last line is `diff <path>`: strip the `diff ` prefix (sed 's/^diff //') before using it
 # Steps 1-4 with --diff <that path> --repo <a checkout of the PR head>
 "${CLAUDE_SKILL_DIR}/record_review.py" commit --pr <PR URL> --envelope <envelope file>
 ```
 
 `commit` refuses when the head or diff moved since `prepare`, or when the
-envelope fails the validator, and prints one verification-anchor row. Put
+envelope fails the validator, and prints one verification-anchor row.
+GitHub refuses `gh pr diff` over 300 files (`PullRequest.diff too_large`);
+then pass `--in <checkout at the PR head>` to both `prepare` and `commit`,
+which diff `origin/<base>...<head>` locally after checking the checkout's
+`HEAD` equals the PR head. Never review a hand-made subset diff instead: the
+record binds the full PR diff, so a subset review cannot be committed. Put
 that row in the anchor before the merge question and list any candidate you
 could not refute under the briefing's Open items; a candidate never blocks
-the merge. A push moves the head, so run both steps again on the new head.
+the merge. Before changing code to clear a candidate, find why the container
+is shaped that way (who reads it, and on which path it is written): shrinking a
+per-key map to "last key only" to silence a low-confidence C3 broke a reader
+that ran when a cache served the value without re-running the writer. A map
+bounded by what one user can open is usually a candidate to keep and explain in
+Open items, not to rewrite. When the next head is reviewed, do not tell the
+reviewer how to judge the earlier candidate; the prompt names files, not verdicts. When the anchor's evidence block quotes the envelope, replace its
+`repo_root` value with `<worktree>` and say so: it is an absolute home path,
+which a published anchor must not carry. Size a C1 candidate in the same
+block with the loop's real upper bound (a count from the live store) times one
+measured call, so the reader can judge it without re-deriving it. A push moves the head, so run both steps again on the new head. Exception, a
+head move that leaves the PR diff unchanged (a base merge, or a commit followed
+by its revert): run `prepare` on the new head,
+compare its `.diff` with the reviewed head's (`diff -q <old>.diff <new>.diff`,
+exit 0), and when they are byte-identical commit the reviewed head's envelope
+(the `.envelope` field of its record JSON, written to a file) on the new head
+instead of dispatching another reviewer; the record's `diff_sha256` matches, so
+the review covers exactly the same change. Any byte difference (a bot commit, a
+conflict fix) needs a fresh review. A base merge that also touched a file the PR
+changes rewrites that file's `index <blob>..<blob>` line even when no hunk moved,
+so expect a fresh review whenever the pre-merge overlap check lists a shared file.
+Record the review while preparing the merge question (once the final head's
+CI is green), not after the approval arrives: the gate otherwise denies the
+approved merge and costs a whole extra turn while the approval waits.
 
 On Hermes, one command does all three steps when the caller cannot spend a
 `delegate_task` on the review (a headless run, or one whose result must land
@@ -134,11 +200,16 @@ The validated envelope is the `.envelope.json` file beside the record (also
 the record JSON's `envelope` field): read each candidate's `file`, `line` and
 `evidence` there
 to refute it or list it under Open items. When the PR head moves while the
-reviewer runs, `run` refuses to record and you run it again.
+reviewer runs, `run` refuses to record and you run it again. Its `--repo`
+checkout also serves as `--in`, so a PR past GitHub's diff cap needs no extra
+flag.
 
 Name the repository in the merge (`--repo` or the PR URL) and run it alone, or
 pin the reviewed head with `--match-head-commit <sha>`; otherwise the gate
-cannot tell which head the merge takes and denies it.
+cannot tell which head the merge takes and denies it. A trailing marker
+comment (`# briefing-surfaced: …`, `# side-effect:ack`) makes the gate read the
+call as "after another command", so any merge carrying a marker needs
+`--match-head-commit <40-char head>` too.
 
 ## Process
 
@@ -176,7 +247,37 @@ the call runs in the background (it returns at once and the result arrives as
 a later message), end the turn after dispatching; when it returns the result
 in the same call, continue in this turn. For a merge-gate record on Hermes,
 `record_review.py run` (see *Merge gate*) runs this delegation as a
-synchronous one-shot session instead. The
+synchronous one-shot session instead. Outside the merge gate, a headless or bus-resumed Hermes run whose result must land in this turn
+(a merge question needs the record before it can be asked, and a background
+result arrives only after the run that would use it has ended), or one that
+already spent its one `delegate_task` for the turn, runs the same delegation
+as a separate synchronous one-shot session instead, without trying
+`delegate_task` first (there it can still come back `dispatched` in the
+background, and stopping that child still spends the turn's one delegation) (put the command in a
+script file and run it; inline `-q` strings with quotes trip approval):
+`hermes -p reviewer chat -Q --oneshot -q "<read the brief at <path> and
+follow it read-only; --diff <path> --repo <root>; return only the envelope>"`.
+When the session is told to stay off a model family ("use codex, no Claude"),
+pin the reviewer with `--provider <provider> -m <model>` on that command: the
+reviewer profile's default model may be the one the session must not use.
+Before demanding offset paging, check the diff's size (`wc -c`): under the
+read cap (~100KB) one `read_file` call with no offset is the whole diff, so a
+transcript with a single diff read is full coverage there.
+Its stdout starts with the envelope line and ends with a `session_id:` line,
+and a bus-wrapped profile may add other trailing lines (a session-close line)
+between them; pass only the envelope to Step 4 (`grep '^{' <out> > envelope.json`).
+Several PRs due in one turn: put one one-shot per PR in a single script that
+backgrounds each (`… &`) and ends with `wait`, start that script as a
+background terminal job, and block on it with `process_manage wait` in the same
+turn (the terminal refuses `&` in a foreground command, and an un-awaited job
+returns after the run ends). Name each diff's code files in its prompt, then
+check each transcript's read paths before committing its empty envelope. Build each run's prompt from the `head`/`diff` lines `record_review.py prepare` just printed, never by search-and-replacing the previous head's sha in an older prompt script: replacing the short sha before the full one rewrites the full sha into a diff path that does not exist, and the reviewer then reviews whichever diff file it finds. Name each prompt script by its full head sha (`perfleak-<pr>-<sha>.sh`) and write it fresh: a write that is refused because the name already exists leaves the older script on disk, and running that name reviews a previous head's diff (check the printed `wc -c`/diff path against `prepare` before committing). Never put the script write and its run in the same parallel tool batch: the run does not wait for the write's result, so a refused write still executes the stale file and spends a full reviewer run. Push every pending fix before the review,
+including fixes for open review threads (query the PR's unresolved threads, bot
+reviewers included, before `prepare`: a thread fixed after the record moves the
+head and costs a second run),
+and bring the base in first when a pre-merge rebase trigger has fired (base
+gained 3+ commits, PR over 24h, `CONFLICTING`): the record binds the head, and
+each later push, a base merge included, costs another run. The
 reviewer reads the working tree, so do not start anything that rewrites the
 repo's source files (a mutation matrix, a formatter) until its envelope is
 back; otherwise it may review a mutant instead of the change. On a
@@ -202,6 +303,30 @@ Agent(
 
 Under Hermes Agent, the `delegate_task` call of Step 2 is this delegation:
 make no `Agent` call, and take its envelope to the next step.
+
+Before committing an **empty** envelope, read the child's transcript
+(`grep -E "-> (read_file|search_files)" <live transcript>`; for the Hermes
+one-shot of Step 2 there is no live transcript file, so read the reviewer
+profile's DB with the `session_id:` from the last stdout line:
+`sqlite3 -readonly ~/.hermes/profiles/reviewer/state.db "select tool_calls from messages where session_id='<id>' and tool_calls is not null"`
+and list the `path` arguments; require `read_file` coverage of the changed code and the relevant callee/lifecycle bodies before accepting an empty envelope. A `search_files` match merely locates a definition; it does not show the function body or its cleanup path. The column holds JSON whose arguments are a
+nested, backslash-escaped string, so a plain `"path": "` grep finds nothing,
+match loosely instead: `... | grep -oE '(path|offset)[^,}]*'`; or export it,
+`hermes -p reviewer sessions export <out>.jsonl --session-id <id>` then
+`grep -oE '\\"path\\": ?\\"[^\\"]+' <out>.jsonl | sort | uniq -c`) and confirm it
+read every code hunk and opened at least one file the changed code calls into.
+A child that read only the brief and the first page of the diff returns
+`findings: []` in seconds, and that is no review: the diff page cap hides the
+code behind a large non-code hunk (a durations/lock/snapshot JSON file first in
+the diff, or a generated one-line JSON schema in the middle, which alone can
+push the diff past the read cap). For the latter, list the `diff --git` header
+line numbers before the first dispatch and tell the child which range to skip
+and at which line to resume (`read_file` offset past the generated hunk). Re-dispatch with the line where code starts, an instruction to page
+the diff with offsets to its last line, and the named callee files and
+module-level caches to open, then commit only that envelope. Name the code files as a numbered `REQUIRED reading (read_file each, full file)` list in the **first** dispatch, not as "files to open": a child given the same paths as soft context ran only `search_files` or read only the diff and returned empty, while the numbered required list was read in full on the next dispatch. On a deletion-heavy diff (most files `deleted file mode`), list every non-deleted code file with its diff line range up front, e.g. `awk '/^diff --git/{if(f&&!del)printf "%s L%d-%d\n",f,s,NR-1; split($0,a," b/");f=a[2];s=NR;del=0} /^deleted file/{del=1} END{if(f&&!del)printf "%s L%d-%d\n",f,s,NR}' <diff>` (drop tests/data files), and put that numbered list in the first dispatch as required reading: given only "focus on modified files", a reviewer opened 4 of 14 and returned empty in 30s. Ask for coverage in prose only and confirm it from the transcript's `read_file` offsets; never add a coverage key to the envelope, since the validator rejects any key besides `repo_root` and `findings`. When you named a
+suspected candidate in the re-dispatch, grep its bound yourself (cache max,
+close/`with` site) before committing, so the anchor row does not rest on the
+child's self-report alone.
 
 One delegation per diff. The brief, not this file, is the source of truth for
 what the reviewer is told — the class definitions, the read budget, the tool
@@ -270,6 +395,16 @@ candidate gets proven by execution is the reader's decision.
   the PR verification anchor.
 - **Six classes only.** Algorithmic complexity, concurrency, and security are
   out of scope by construction.
+- **A diff of model-read text gets 0 by construction.** Skill files, rules,
+  prompts, and agent docs have no loops or handles, so `0 candidates` there says
+  nothing; their cost is context growth and slop, which no class covers. Never
+  report that 0 as "the PR is clean" or write `Risk: docs only, no impact` on it.
+  Measure the text axis yourself and give it its own anchor row: added chars
+  (`git diff <base> HEAD -- <dir> | grep '^+[^+]' | wc -l -m`), the share landing
+  in always-loaded files (`-- '*/SKILL.md'`), one-line paragraphs over 600/1000
+  chars (`awk 'length>1000'`), rules repeated across files, and one person's
+  session-operations lore mixed into team-shared text. A large number there is a
+  scope question for the user (ship, shrink, or drop), not a pass.
 - **The diff bounds what is read.** A leak in unchanged code the diff calls
   into (a loader that re-executes modules on every call, say) is not reported.
   When the user asked for a leak check rather than a diff review, pair this
