@@ -167,7 +167,7 @@ another round at all.
 
 ### Fire condition
 
-Fire only when **all three** hold:
+Fire only when **all four** hold:
 
 - **(a)** at least one edit was actually applied this round — `{C} ≥ 1`,
   counting 5i-approved edits and 5h synthesized-finding edits together;
@@ -176,7 +176,10 @@ Fire only when **all three** hold:
   name, and it is asked of whichever reviewer the `review-path:` row names,
   not of codex-companion unconditionally;
 - **(c)** the interactivity check (execution-order item 0) is re-run for
-  **this** round and passes.
+  **this** round and passes;
+- **(d)** `{R}` has not reached a round ceiling: one the user set, or on
+  Hermes with none set, the self-set 5 rounds (*Running under Hermes* in
+  SKILL.md). At the ceiling the gate does not offer another round.
 
 Measured against `codex@openai-codex 1.0.6` (`scripts/lib/git.mjs`):
 `resolveReviewTarget` supports three scopes (`:141`) and returns
@@ -245,6 +248,7 @@ round*) and can produce an edit on a round Codex left empty.
 | 5i batch cancelled, `{C}` ≥ 1 | **Yes** — question carries the undecided count | per answer |
 | Non-interactive run (`claude -p`, background worker) | No | Step 6 |
 | An applied edit is outside the next round's diff and neither realignment path is available | No | Step 6 |
+| `{R}` reached a round ceiling: the user's, or on Hermes with none set, the self-set 5 rounds | No | final-round handling in *Running under Hermes* (SKILL.md), then Step 6 |
 | `{C}` ≥ 1, every applied edit confirmed in the next round's diff, interactive | **Yes** | per answer |
 
 A cancelled 5i batch is not a vote against another round — *Cancellation*

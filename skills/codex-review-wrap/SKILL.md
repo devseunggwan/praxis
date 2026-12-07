@@ -446,10 +446,11 @@ Two traps seen under Hermes:
   where the rounds will stop. That ceiling is a fourth end path, on Hermes
   only, next to the three the Step 5 reference lists; until it is reached, a
   round that applies an edit (a 5h edit too) can still be followed by another.
-  Under either ceiling, the user's or your own, when the last round still
-  produced findings, ask whether to fix them without another round, and carry the
-  SHAs of those fix commits into the anchor's `Unverified` list and the
-  merge ask as "not reviewed by codex".
+  Under either ceiling, the user's or your own, when the last round leaves
+  findings unfixed, ask whether to fix them without another round. Carry the
+  SHAs of every commit no codex round reviewed (edits applied in the last
+  round, and any fix made after it) into the anchor's `Unverified` list and
+  the merge ask as "not reviewed by codex".
 
 ## Error Handling and Limitations
 
