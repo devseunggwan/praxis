@@ -121,6 +121,13 @@ silent default branch). For mocks/fixtures, cite field names from vendor docs or
 a working baseline — never mirror them from the code under test (that produces a
 tautological pass).
 
+**One case table for sibling implementations.** When the same checker exists
+in several repos or languages (Python, JS, TS ports), keep one tab-separated
+case file (`F<TAB>text` must flag, `P<TAB>text` must pass) and a tiny
+per-language runner that imports each checker's match function and prints
+`ok`/`MISS` per line. Run it against every sibling after each change; a gap
+found in one port is almost always in the others.
+
 ### Step 4: Verify each test input actually reproduces its variant
 
 An input that does not reproduce the intended variant gives a false pass. Confirm
