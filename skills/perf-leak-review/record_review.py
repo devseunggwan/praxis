@@ -5,7 +5,8 @@
       Fetch the PR's head sha and diff (`gh pr diff`), write the diff under the
       praxis state dir, and print its path. Review that diff with the skill.
       When GitHub refuses the diff as too_large, `--in` names a checkout at the
-      PR head and the diff is `git diff origin/<base>...<head>` there instead.
+      PR head and the diff is built there instead: `<base>` is fetched from
+      the PR's base repository and diffed as `<base tip>...<head>`.
 
   record_review.py commit --pr <PR URL> --envelope <file> [--in <checkout>]
       Re-read the head and the diff and refuse if either moved since
@@ -71,12 +72,23 @@ def _git(checkout: str, args: list[str]) -> str:
     return result.stdout
 
 
-def _local_diff(checkout: str, base: str, head: str) -> str:
-    """The PR diff from a local checkout at `head`, the same merge-base diff `gh pr diff` returns."""
+def _local_diff(checkout: str, url: str, base: str, head: str) -> str:
+    """The PR diff from a local checkout at `head`, the same merge-base diff `gh pr diff` returns.
+
+    The base is fetched from the PR's own base repository, not the checkout's
+    `origin`: in a fork clone `origin/<base>` is the fork's branch, and a
+    single-branch clone may not track `<base>` at all.
+    """
     if _git(checkout, ["rev-parse", "HEAD"]).strip() != head:
         raise RecordError(f"{checkout} is not checked out at the PR head {head[:7]}")
-    _git(checkout, ["fetch", "-q", "origin", base])
-    return _git(checkout, ["diff", f"origin/{base}...{head}"])
+    host, owner, repo, _ = parse_pr_url(url) or ("", "", "", "")
+    clone_url = _gh(["api", "--hostname", host, f"repos/{owner}/{repo}", "--jq", ".clone_url"]).strip()
+    _git(checkout, ["fetch", "-q", "--no-tags", clone_url, f"refs/heads/{base}"])
+    base_sha = _git(checkout, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).strip()
+    # Fixed format whatever the user's git config says: `_code_files` and
+    # `_header_path` parse plain `diff --git a/<p> b/<p>` headers.
+    return _git(checkout, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+                           "--src-prefix=a/", "--dst-prefix=b/", f"{base_sha}...{head}"])
 
 
 def _live(pr: str, checkout: str | None = None) -> tuple[str, str, str]:
@@ -91,7 +103,7 @@ def _live(pr: str, checkout: str | None = None) -> tuple[str, str, str]:
             raise
         if checkout is None:
             raise RecordError(f"{exc}; pass --in <checkout at the PR head> to diff it locally") from exc
-        diff = _local_diff(checkout, base, head)
+        diff = _local_diff(checkout, url, base, head)
     if not diff.strip():
         raise RecordError(f"{url} has an empty diff; there is nothing to review")
     return url, head, diff

@@ -167,7 +167,13 @@ compare its `.diff` with the reviewed head's (`diff -q <old>.diff <new>.diff`,
 exit 0), and when they are byte-identical commit the reviewed head's envelope
 (the `.envelope` field of its record JSON, written to a file) on the new head
 instead of dispatching another reviewer; the record's `diff_sha256` matches, so
-the review covers exactly the same change. Any byte difference (a bot commit, a
+the review covers exactly the same change. An identical diff is necessary, not
+sufficient: a base merge can change a callee the diff does not show (a helper
+inside a changed loop loses its cache, an eviction the changed code relied on
+goes away). So also list the files the head move brought in (`git diff
+--name-only <reviewed head> <new head>`, minus the PR's own paths) and reuse
+the envelope only when none of them is a file the reviewer read or a callee of
+the changed code; otherwise run a fresh review. Any byte difference (a bot commit, a
 conflict fix) needs a fresh review. A base merge that also touched a file the PR
 changes rewrites that file's `index <blob>..<blob>` line even when no hunk moved,
 so expect a fresh review whenever the pre-merge overlap check lists a shared file.
@@ -256,16 +262,22 @@ as a separate synchronous one-shot session instead, without trying
 background, and stopping that child still spends the turn's one delegation) (put the command in a
 script file and run it; inline `-q` strings with quotes trip approval):
 `hermes -p reviewer chat -Q --oneshot -q "<read the brief at <path> and
-follow it read-only; --diff <path> --repo <root>; return only the envelope>"`.
+follow it read-only; --diff <path> --repo <root>; REQUIRED reading (read_file
+each, full file): 1. <code file> (diff lines a-b) …; return only the envelope>"`
+(the numbered list is the one described under Step 3; `record_review.py run`
+writes it for you).
 When the session is told to stay off a model family ("use codex, no Claude"),
 pin the reviewer with `--provider <provider> -m <model>` on that command: the
 reviewer profile's default model may be the one the session must not use.
 Before demanding offset paging, check the diff's size (`wc -c`): under the
 read cap (~100KB) one `read_file` call with no offset is the whole diff, so a
 transcript with a single diff read is full coverage there.
-Its stdout starts with the envelope line and ends with a `session_id:` line,
-and a bus-wrapped profile may add other trailing lines (a session-close line)
-between them; pass only the envelope to Step 4 (`grep '^{' <out> > envelope.json`).
+Its stdout carries the envelope line, and a bus-wrapped profile may add other
+lines (a session-close line) after it; pass only the envelope to Step 4
+(`grep '^{' <out> > envelope.json`). With `-Q` the `session_id:` line goes to
+stderr, so run the one-shot with `> <out> 2> <err>` and take the id from
+`<err>` (`grep -h '^session_id:' <out> <err>` covers a build that prints it on
+stdout).
 Several PRs due in one turn: put one one-shot per PR in a single script that
 backgrounds each (`… &`) and ends with `wait`, start that script as a
 background terminal job, and block on it with `process_manage wait` in the same
@@ -298,18 +310,24 @@ Agent(
   subagent_type="general-purpose",
   prompt=<the full text of references/reviewer-brief.md>
          + "\n\n--diff <resolved diff path>\n--repo <resolved repo root>\n"
+         + "\nREQUIRED reading (read_file each, full file):\n"
+         + "1. <repo root>/<code file> (diff lines a-b)\n…"
 )
 ```
+
+Build the numbered list before this first dispatch from the diff's non-deleted
+code files (the rules for it are below); a diff with no code file says
+`(none: the diff changes no code file)`.
 
 Under Hermes Agent, the `delegate_task` call of Step 2 is this delegation:
 make no `Agent` call, and take its envelope to the next step.
 
 Before committing an **empty** envelope, read the child's transcript
-(`grep -E "-> (read_file|search_files)" <live transcript>`; for the Hermes
+(`grep -E -- "-> (read_file|search_files)" <live transcript>`; for the Hermes
 one-shot of Step 2 there is no live transcript file, so read the reviewer
-profile's DB with the `session_id:` from the last stdout line:
+profile's DB with the id from the `session_id:` line (stderr under `-Q`, see Step 2):
 `sqlite3 -readonly ~/.hermes/profiles/reviewer/state.db "select tool_calls from messages where session_id='<id>' and tool_calls is not null"`
-and list the `path` arguments; require `read_file` coverage of the changed code and the relevant callee/lifecycle bodies before accepting an empty envelope. A `search_files` match merely locates a definition; it does not show the function body or its cleanup path. The column holds JSON whose arguments are a
+and list the `path` arguments; require `read_file` coverage of the changed code and the relevant callee/lifecycle bodies before accepting an empty envelope. A call is not a read: count a path only when that call's own tool result succeeded (`select tool_call_id, content from messages where session_id='<id>' and role='tool'`; a result whose JSON has `error` set or `success: false` is a failed read, as `record_review.py` checks), because a failed `read_file` still sits in `tool_calls`. A `search_files` match merely locates a definition; it does not show the function body or its cleanup path. The column holds JSON whose arguments are a
 nested, backslash-escaped string, so a plain `"path": "` grep finds nothing,
 match loosely instead: `... | grep -oE '(path|offset)[^,}]*'`; or export it,
 `hermes -p reviewer sessions export <out>.jsonl --session-id <id>` then
@@ -400,7 +418,10 @@ candidate gets proven by execution is the reader's decision.
   nothing; their cost is context growth and slop, which no class covers. Never
   report that 0 as "the PR is clean" or write `Risk: docs only, no impact` on it.
   Measure the text axis yourself and give it its own anchor row: added chars
-  (`git diff <base> HEAD -- <dir> | grep '^+[^+]' | wc -l -m`), the share landing
+  (`git diff <base>...HEAD -- <dir> | grep '^+' | grep -vE '^\+\+\+ (b/|/dev/null)' | wc -l -m`:
+  the three-dot form counts only what the PR adds since the merge base, and
+  only the `+++` file headers are dropped, so an added line that itself starts
+  with `+` still counts), the share landing
   in always-loaded files (`-- '*/SKILL.md'`), one-line paragraphs over 600/1000
   chars (`awk 'length>1000'`), rules repeated across files, and one person's
   session-operations lore mixed into team-shared text. A large number there is a

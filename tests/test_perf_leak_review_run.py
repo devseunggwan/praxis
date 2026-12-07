@@ -42,6 +42,7 @@ case "$1 $2" in
              echo "$(cat "$state/url") $(cat "$state/head")$base" ;;
   "pr diff") if [ -f "$state/too_large" ]; then echo "HTTP 406: PullRequest.diff too_large" >&2; exit 1; fi
              cat "$state/diff" ;;
+  "api --hostname") cat "$state/clone_url" ;;
   *) exit 1 ;;
 esac
 """
@@ -174,23 +175,89 @@ def test_run_writes_the_record_the_merge_gate_accepts(env):
     assert record["head"] == env["head"] and record["url"] == URL
 
 
+def _commit(repo: Path, message: str) -> str:
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", message)
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _bare(tmp_path: Path, name: str) -> Path:
+    path = tmp_path / name
+    _git(tmp_path, "init", "-q", "--bare", str(path))
+    return path
+
+
+def _pr_head(env, head: str) -> None:
+    env["head"] = head
+    (env["state"] / "head").write_text(head)
+    (env["state"] / "too_large").write_text("")
+
+
 def test_run_diffs_its_checkout_when_github_refuses_the_diff(env, tmp_path):
     repo = env["repo"]
-    origin = tmp_path / "origin.git"
-    _git(tmp_path, "init", "-q", "--bare", str(origin))
+    origin = _bare(tmp_path, "origin.git")
     _git(repo, "remote", "add", "origin", str(origin))
     _git(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+    (env["state"] / "clone_url").write_text(str(origin))
     (repo / "x.py").write_text("for i in items:\n    fetch(i)\n    store(i)\n")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "pr")
-    env["head"] = _git(repo, "rev-parse", "HEAD").strip()
-    (env["state"] / "head").write_text(env["head"])
-    (env["state"] / "too_large").write_text("")
+    _pr_head(env, _commit(repo, "pr"))
     _reviewer_says(env, json.dumps({"repo_root": str(repo), "findings": [FINDING]}))
     result = _run(env)
     assert result.returncode == 0, result.stderr
     assert Path(_diff_path(env)).read_text() == _git(repo, "diff", f"origin/main...{env['head']}")
     assert "+    store(i)" in Path(_diff_path(env)).read_text()
     assert _gate(env) == 0
+
+
+def test_local_diff_takes_the_base_from_the_pr_repository_not_origin(env, tmp_path):
+    # Upstream main is B; the checkout's origin is a fork whose main F already
+    # carries part of the PR; the PR head H builds on F. GitHub diffs B...H.
+    repo = env["repo"]
+    upstream = _bare(tmp_path, "upstream.git")
+    _git(repo, "push", "-q", str(upstream), "HEAD:refs/heads/main")
+    fork = _bare(tmp_path, "fork.git")
+    _git(repo, "remote", "add", "origin", str(fork))
+    (repo / "fork.py").write_text("cache = {}\n")
+    _git(repo, "add", "fork.py")
+    _commit(repo, "fork-only commit")
+    _git(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+    (repo / "x.py").write_text("for i in items:\n    fetch(i)\n    store(i)\n")
+    _pr_head(env, _commit(repo, "pr"))
+    # upstream main moves on after the checkout last saw it, so its tip is not local
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(upstream), str(other))
+    (other / "later.py").write_text("y = 2\n")
+    _git(other, "add", "later.py")
+    _commit(other, "upstream moves")
+    _git(other, "push", "-q", "origin", "HEAD:refs/heads/main")
+    (env["state"] / "clone_url").write_text(str(upstream))
+    _reviewer_says(env, json.dumps({"repo_root": str(repo), "findings": [FINDING]}))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    diff = Path(_diff_path(env)).read_text()
+    assert "diff --git a/fork.py b/fork.py" in diff
+    assert "later.py" not in diff and "+    store(i)" in diff
+    assert _gate(env) == 0
+
+
+def test_local_diff_ignores_color_and_prefix_config(env, tmp_path):
+    repo = env["repo"]
+    origin = _bare(tmp_path, "origin.git")
+    _git(repo, "remote", "add", "origin", str(origin))
+    _git(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+    (env["state"] / "clone_url").write_text(str(origin))
+    for key, value in (("color.ui", "always"), ("color.diff", "always"),
+                       ("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true")):
+        _git(repo, "config", key, value)
+    (repo / "x.py").write_text("for i in items:\n    fetch(i)\n    store(i)\n")
+    _pr_head(env, _commit(repo, "pr"))
+    # an empty envelope from a reviewer that read only the diff must still be refused
+    _reviewer_says(env, json.dumps({"repo_root": str(repo), "findings": []}))
+    _reviewer_read(env, _diff_path(env))
+    result = _run(env)
+    diff = Path(_diff_path(env)).read_text()
+    assert diff.startswith("diff --git a/x.py b/x.py\n") and "\x1b[" not in diff
+    assert result.returncode == 1
+    assert "never opened" in result.stderr and str(repo / "x.py") in result.stderr
 
 
 def test_prepare_without_a_checkout_names_in_when_github_refuses_the_diff(env):
