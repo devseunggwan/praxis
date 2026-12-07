@@ -260,7 +260,9 @@ and reply to each thread before resolving it by its id, one call at a time.
 Re-read `headRefOid` before writing the anchor (an auto-review pipeline may
 push), open every status report with a per-PR verification-depth line, and run
 a live proof on the converged head with a snapshot-and-restore of every row it
-touches. Full procedure: [references/push-and-surfaces.md](references/push-and-surfaces.md).
+touches. When the base keeps moving while a re-approval is pending, run the
+short per-round loop (diff-compare to pick which rows to re-measure, evidence
+scripts kept out of pruned scratch) instead of a full revival. Full procedure: [references/push-and-surfaces.md](references/push-and-surfaces.md).
 
 Done when: the push landed, the body no longer states a fact the new head
 contradicts, the change comment is posted, and CI on the new head has a final

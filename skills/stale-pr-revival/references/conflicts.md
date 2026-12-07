@@ -69,6 +69,21 @@ Full procedure for the matching step of [`SKILL.md`](../SKILL.md).
   the re-homed lines. Script it (bash loop, `md5` of each set) and paste the
   output into the anchor; a clean `git merge` with a passing typecheck does
   not show a silently lost hunk.
+- **Regenerate a generated file; never hand-merge it.** A schema or lock
+  file built from source (a JSON schema emitted from type definitions, a
+  codegen output) conflicts on every base merge that touched its source. Run
+  the repository's own generator on the merged sources, then compare it with
+  the base's copy by structure (`jq -r '[paths|map(tostring)|join("/")]|.[]'`
+  on both, sorted, diffed): the only differences left must be the ones the
+  PR's source change implies. Picking either side ships a file that disagrees
+  with the merged sources and fails the repo's "generated files match" gate.
+- **Both sides appended a sibling block at the same spot.** Keep both, and
+  read each block's comments for an ordering or coverage invariant ("last of
+  these blocks, so it checks against all of them"). Keep the block that
+  claims to be last in last place, and add the PR's new item to that block's
+  cross-check list; otherwise the invariant silently stops covering the PR's
+  addition. State the resolution in the PR body, since the PR diff now touches
+  the base's block.
 - For a read-only conflict preview while only reporting status (no worktree
   needed): `git merge-tree --write-tree --name-only <base-remote>/<base>
   <head-sha>` lists the conflicted files.
