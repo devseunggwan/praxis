@@ -123,6 +123,22 @@ the PR also pins, check `git -C <submodule> merge-base --is-ancestor <PR pin>
 the branch, keep the base pointer, diff the files the PR relies on between the
 two pins, rerun the related tests, and push (no rewrite).
 
+**A conflict in a generated test-duration file (`.test_durations`) on the base
+merge is resolved by data, not by hand.** Load the three index stages
+(`git show :1:<file>`, `:2:`, `:3:`), start from the base side (`:3:`) in its
+own key order, and apply only the branch's own changes relative to the
+merge-base: set every key whose value differs between `:1:` and `:2:` (a
+refreshed timing) to its `:2:` value, delete every key present in `:1:` and
+absent from `:2:` (a removed test), and append the keys the branch added (in
+`:2:`, absent from `:1:` and `:3:`) at the end; base keys the branch did not
+touch keep their base value. Write with the base's formatting (for a file
+written by `json.dump(..., indent=4, ensure_ascii=False)`, the same arguments
+and a trailing newline). Then `git diff origin/<base> -- <file>` must show
+only those changed, removed and added keys: sorting the keys or escaping
+non-ASCII test ids rewrites the whole file and turns a one-line conflict into
+a five-figure diff that the reviewer and any later diff comparison have to
+read.
+
 When the user asks "did you resolve the conflict / check the comments?",
 re-probe live (`gh pr view --json mergeable,mergeStateStatus,headRefOid`,
 unresolved threads, comments since your last read) before answering — the

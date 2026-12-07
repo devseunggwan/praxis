@@ -278,7 +278,7 @@ matches the host when a merge is denied or an answer did not count:
 
 | Open | When |
 | --- | --- |
-| [references/failure-modes.md](references/failure-modes.md) | Any host: a finding missed on one of the surfaces, a stale approval or probe, `BLOCKED` / `UNSTABLE` merge states, rulesets and admin bypass, CI watch errors, prerequisites in the PR body, out-of-band merges |
+| [references/failure-modes.md](references/failure-modes.md) | Any host: a finding missed on one of the surfaces, a stale approval or probe, an approval that meets a conflict or a re-run check at merge time, `BLOCKED` / `UNSTABLE` merge states, rulesets and admin bypass, CI watch errors, prerequisites in the PR body, out-of-band merges |
 | [references/hermes.md](references/hermes.md) | Hermes Agent: a denial naming `no briefing is present in the window`, `briefed turn does not name the PR`, `fewer than 4 of 6 items`, or `is not an approval reply`; `clarify` answers; bulk and cross-repo sets; external decision board and host approval provider answers |
 
 ## Limitations
