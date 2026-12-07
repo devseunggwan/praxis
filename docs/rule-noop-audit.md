@@ -114,6 +114,12 @@ approaches the budget was not measured.
 > advisory-only table. `momentum-rule-retrieval-gate` lost its `merge`
 > trigger to the same hook; its remaining dispatch and force-push triggers
 > write stderr only, so its row now reads `unreachable`.
+>
+> **2026-12-07 note.** Issue #1685 removed `exclusion-probe-gate`,
+> `model-routing-advisory`, `push-remote-ref-verify`, `settings-path-advisory`
+> and `version-bump-evidence-check` (the 2026-12 sunset re-audit in
+> `hook-prune-audit.md`). `cli-flag-incompat-advisory` took in the
+> `gh-flag-verify` deny and rewrite, so its row now reads `reachable`.
 
 <!-- rule-noop-audit:begin -->
 | Hook | Channels | Strict env | Reach | Stage 2 |
@@ -123,14 +129,13 @@ approaches the budget was not measured.
 | `bulk-write-memory-checkpoint` | stderr | - | unreachable | - |
 | `caller-probe-gate` | stderr | `PRAXIS_CALLER_PROBE_STRICT` | unreachable | - |
 | `cited-rule-gate` | decision, context, stderr | `PRAXIS_CITED_RULE_STRICT` | reachable | unmeasured: command |
-| `cli-flag-incompat-advisory` | stderr | - | unreachable | - |
+| `cli-flag-incompat-advisory` | decision, rewrite, stderr | - | reachable | unmeasured: command |
 | `codex-review-route` | context | - | reachable | unmeasured: event |
 | `composed-command-gate` | stderr | `PRAXIS_COMPOSED_COMMAND_STRICT` | unreachable | - |
 | `count-assertion-verify` | stderr | - | unreachable | - |
 | `cwd-relative-exec-advisory` | decision | - | reachable | unmeasured: command |
 | `delegation-context-inject` | context | - | reachable | unmeasured: event |
 | `destructive-bash-guard` | decision, context, stderr | `PRAXIS_DESTRUCTIVE_BASH_STRICT` | reachable | unmeasured: command |
-| `exclusion-probe-gate` | decision, stderr | `PRAXIS_EXCLUSION_PROBE_STRICT` | reachable | unmeasured: strict |
 | `external-api-literal-trigger` | stderr | - | unreachable | - |
 | `external-write-path-existence-check` | context, stderr | `PRAXIS_PHANTOM_PATH_STRICT` | reachable | unmeasured: write |
 | `fallback-negative-warn` | stderr | - | unreachable | - |
@@ -138,7 +143,6 @@ approaches the budget was not measured.
 | `long-foreground-call-advisory` | stderr | - | unreachable | - |
 | `memory-hint` | stderr | - | unreachable | - |
 | `menu-mutation-tier-advisory` | decision, stderr | `PRAXIS_MENU_MUTATION_TIER_STRICT` | reachable | unmeasured: event |
-| `model-routing-advisory` | stderr | - | unreachable | - |
 | `momentum-rule-retrieval-gate` | stderr | `PRAXIS_MOMENTUM_STRICT` | unreachable | - |
 | `n1-quantitative-claim-advisory` | stderr | - | unreachable | - |
 | `output-block-falsify-advisory` | decision, stderr | - | reachable | unmeasured: write |
@@ -150,13 +154,10 @@ approaches the budget was not measured.
 | `pre-commit-staged-file-enumeration` | stderr | - | unreachable | - |
 | `pre-output-falsification-gate` | stderr | - | unreachable | - |
 | `protected-paths-guard` | context, stderr | `PRAXIS_PROTECTED_PATHS_STRICT` | reachable | unmeasured: write |
-| `push-remote-ref-verify` | stderr | `PRAXIS_PUSH_VERIFY_STRICT` | unreachable | - |
 | `response-language-nudge` | context | - | reachable | unmeasured: language |
 | `secret-print-redaction-advisory` | context, stderr | - | reachable | unmeasured: command |
-| `settings-path-advisory` | context, stderr | `PRAXIS_SETTINGS_PATH_STRICT` | reachable | unmeasured: write |
 | `source-citation-probe-gate` | stderr | `PRAXIS_SOURCE_CITATION_STRICT` | unreachable | - |
 | `unenforced-step-advisory` | stderr | `PRAXIS_UNENFORCED_STEP_STRICT` | unreachable | - |
-| `version-bump-evidence-check` | stderr | `PRAXIS_VERSION_BUMP_STRICT` | unreachable | - |
 | `zsh-dialect-advisory` | decision, context, stderr | - | reachable | unmeasured: command |
 <!-- rule-noop-audit:end -->
 
