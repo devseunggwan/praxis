@@ -185,6 +185,12 @@ Write it to a scratch file outside the repository. Include:
   but unprobed claim (e.g. how full screen or resizing behaves) rather than
   soften it — the "Alternatives considered" field is where these creep in.
 - The vendor-contract URL from Step 1 and the related reports from Step 3.
+- **A source line, when the app is closed but its runtime or SDK is open in
+  the repo.** Shallow sparse-clone the repo's source directory into scratch
+  (`git clone --depth 1 --filter=blob:none --sparse <url> <scratch>/src`,
+  then `git -C <scratch>/src sparse-checkout set <dir>`), grep the code path,
+  and cite `<file>` around `L<n>` at the default-branch SHA. A maintainer can
+  act on a named line far faster than on a symptom.
 - **Template fields that would upload local state** (a "debug report" field
   that pastes config and logs to a public paste service) are left out. Write
   in that field: "Omitted: it would upload local config and logs. The
