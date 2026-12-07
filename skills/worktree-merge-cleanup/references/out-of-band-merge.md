@@ -87,8 +87,12 @@ Confirm before touching anything:
    fork branch as remaining. Otherwise, under a standing approval or the
    user's answer, run `git -C <repo> push origin --delete <branch>` after
    steps 1–2 passed and the remote tip equals `headRefOid`
-   (`git ls-remote origin refs/heads/<branch>`). Never delete any other ref,
-   and stop on a tip mismatch. Run it with `-C <repo>` — the session cwd may
+   (`git ls-remote origin refs/heads/<branch>`). Use plain `--delete`: do not
+   add `--force` or `--force-with-lease` as a substitute for the tip check,
+   because force-push restrictions also apply to a deletion command with
+   force flags. If another writer may still update the ref, coordinate first;
+   the read and delete are not atomic. Never delete any other ref, and stop
+   on a tip mismatch. Run it with `-C <repo>` — the session cwd may
    be the worktree you just removed. Re-read `ls-remote` and `git branch
    --list <branch>` right before each delete, even when you read them a
    minute earlier: a sibling cleanup session or repo automation often deletes
