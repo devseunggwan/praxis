@@ -499,11 +499,12 @@ _TEST_PATHS = [
     "tests/test_x.py", "pkg/tests/helpers/common.py", "test/unit.py", "Tests/AppTests.swift",
     "web/src/__tests__/b.js", "spec/models/user_spec.rb", "conftest.py", "pkg/x_test.go",
     "app/x_test.py", "web/a.test.ts", "web/a.spec.tsx", "src/FooTest.java", "src/FooTests.cs",
+    "src/ATest.java", "src/aTest.java", "src/URLTests.cs", "web/Button.spec.native.ts", "pkg/x_test.integration.go",
 ]
 # names that only contain "test" as a substring stay code the reviewer must read
 _CODE_PATHS = [
     "contests/y.py", "latest.py", "attestation/check.go", "testing_utils.py", "src/Latest.java",
-    "src/test_data_loader/__init__.py", "pytest_plugin.py", "app/testimonials.py",
+    "src/test_data_loader/__init__.py", "pytest_plugin.py", "app/testimonials.py", "src/Contest.java",
 ]
 
 

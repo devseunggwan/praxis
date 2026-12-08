@@ -54,7 +54,7 @@ _BRIEF = _SKILL_DIR / "references" / "reviewer-brief.md"
 _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg", ".png", ".jpg", ".gif", ".snap")
 # Test files: the brief's read budget is the hunks' lifecycle sites, and reviewers skip tests
 _TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec"})
-_TEST_NAME = re.compile(r"^(?:test_.+|conftest\.py|.+_(?:test|spec)\.\w+|.+\.(?:test|spec)\.\w+|.+[a-z0-9]Tests?\.\w+)$")
+_TEST_NAME = re.compile(r"^(?:test_.+|conftest\.py|.+_(?:test|spec)\..+|.+\.(?:test|spec)\..+|.+Tests?\..+)$")
 _SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
 
 
