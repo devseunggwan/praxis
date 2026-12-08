@@ -325,9 +325,10 @@ def test_api_hostname_asks(tmp_path: Path, env: dict[str, str]) -> None:
     assert is_ask(r)
 
 
-def test_api_placeholder_resolves_through_the_checkout(checkout: Path, env: dict[str, str]) -> None:
+def test_api_placeholder_is_repo_less_and_asks(checkout: Path, env: dict[str, str]) -> None:
     r = run("gh api 'repos/{owner}/{repo}/issues/1/comments' -F body=@b.md", checkout, env)
-    assert is_silent(r), r.stdout
+    assert is_ask(r)
+    assert gh_calls(env) == []
 
 
 def test_api_dynamic_endpoint_asks(tmp_path: Path, env: dict[str, str]) -> None:
@@ -335,13 +336,33 @@ def test_api_dynamic_endpoint_asks(tmp_path: Path, env: dict[str, str]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Repo-less writes resolved from the checkout
+# Repo-less writes are never released: gh and the hook can read the
+# checkout's git config differently, and the command can rewrite it first.
 # ---------------------------------------------------------------------------
 
-def test_repo_less_write_in_private_checkout_passes(checkout: Path, env: dict[str, str]) -> None:
+def test_repo_less_write_in_private_checkout_asks(checkout: Path, env: dict[str, str]) -> None:
     r = run("gh pr comment 1 --body-file b.md", checkout, env)
-    assert is_silent(r), r.stdout
-    assert gh_calls(env) == [f"repo view github.com/{PRIV} --json visibility,url"]
+    assert is_ask(r)
+    assert "a repo-less write is never cleared" in r.stdout
+    assert gh_calls(env) == []
+
+
+def test_two_urls_on_origin_asks(tmp_path: Path, env: dict[str, str]) -> None:
+    # gh writes to the first URL (`git remote -v` fetch line); the hook's
+    # config read keeps the last one.
+    r = tmp_path / "two-urls"
+    r.mkdir()
+    _git(r, "init", "-q")
+    _git(r, "remote", "add", "origin", f"git@github.com:{PUB}.git")
+    _git(r, "remote", "set-url", "--add", "origin", f"git@github.com:{PRIV}.git")
+    assert is_ask(run("gh issue create --title t --body-file b.md", r, env))
+
+
+def test_included_upstream_asks(tmp_path: Path, checkout: Path, env: dict[str, str]) -> None:
+    inc = tmp_path / "inc.cfg"
+    inc.write_text(f'[remote "upstream"]\n\turl = git@github.com:{PUB}.git\n')
+    _git(checkout, "config", "--local", "include.path", str(inc))
+    assert is_ask(run("gh issue create --title t --body-file b.md", checkout, env))
 
 
 def test_repo_less_write_on_enterprise_remote_asks(tmp_path: Path, env: dict[str, str]) -> None:
@@ -357,19 +378,13 @@ def test_remote_change_before_repo_less_write_asks(checkout: Path, env: dict[str
     assert is_ask(run(cmd, checkout, env))
 
 
-def test_redirect_before_repo_less_write_asks(checkout: Path, env: dict[str, str]) -> None:
-    cmd = "echo x >> .git/config && gh pr comment 1 --body-file b.md"
-    assert is_ask(run(cmd, checkout, env))
-
-
 def test_unresolved_target_asks(tmp_path: Path, checkout: Path, env: dict[str, str]) -> None:
     assert is_ask(run('cd "$DIR" && gh pr comment 1 --body-file b.md', checkout, env))
     assert is_ask(run("gh pr comment 1 --body-file b.md", checkout, {**env, "GH_REPO": "::junk::"}))
 
 
-def test_ambient_gh_repo_is_the_target(checkout: Path, env: dict[str, str]) -> None:
-    assert is_ask(run("gh pr comment 1 --body-file b.md", checkout, {**env, "GH_REPO": PUB}))
-    assert is_silent(run("gh pr comment 1 --body-file b.md", checkout, {**env, "GH_REPO": PRIV2}))
+def test_ambient_gh_repo_target_asks(checkout: Path, env: dict[str, str]) -> None:
+    assert is_ask(run("gh pr comment 1 --body-file b.md", checkout, {**env, "GH_REPO": PRIV2}))
 
 
 # ---------------------------------------------------------------------------
@@ -409,6 +424,23 @@ def test_allowed_shapes_pass(tmp_path: Path, env: dict[str, str], cmd: str) -> N
     f"X=1; gh pr comment 1 --repo {PRIV} --body-file b.md",
     f"gh pr comment 1 --repo {PRIV} --body-file b.md | xargs gh pr comment 2 --repo {PUB} --body",
     f"gh pr comment 1 --repo {PRIV} --body-file b.md &> out.txt",
+    # Round-1 review shapes (issue #1761 PR): each was a false release.
+    f"gh issue create --repo {PRIV} --repo {PUB} --title t --body-file b.md",
+    f"gh issue comment 1 -R {PRIV} --repo={PUB} --body-file b.md",
+    f"gh pr comment 1 -R{PRIV} -R {PUB} --body-file b.md",
+    f"echo $'\\'' $(gh repo edit {PRIV} --visibility public) \\' ; gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"echo $\"x\" ; gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"uniq evil.cfg out.cfg && gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"printf -vGH_HOST %s ghe.example.com; gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"gh repo edit {PRIV} --visibility public --accept-visibility-change-consequences && gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"gh api -X PATCH repos/{PRIV} -F private=false && gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"gh pr merge 2 --repo {PUB} --squash && gh pr comment 1 --repo {PRIV} --body-file b.md",
+    f"./gh issue create --repo {PRIV} --title t --body-file b.md",
+    f"git -C sub config remote.origin.url x && gh pr comment 1 --repo {PRIV} --body-file b.md",
+    f"gh status; gh pr comment 1 --repo {PRIV} --body-file b.md",
+    f"gh pr comment 1 --repo {PRIV} --body-file b.md # it's\ngh pr comment 2 --repo {PUB} --body-file b.md",
+    f"gh pr comment 1 --repo {PRIV} --body-file b.md\ngh repo edit {PRIV} --visibility public",
+    f"gh pr comment 1 --repo {PRIV} --body \"open",
 ])
 def test_rejected_shapes_ask(tmp_path: Path, env: dict[str, str], cmd: str) -> None:
     r = run(cmd, tmp_path, env)
