@@ -395,7 +395,7 @@ def test_allowed_shapes_pass(tmp_path: Path, env: dict[str, str], cmd: str) -> N
     f"gh pr comment 1 --repo {PRIV} --body `cat b.md`",
     f"gh pr comment 1 --repo {PRIV} --body-file <(cat b.md)",
     f"gh pr comment 1 --repo {PRIV} --body-file b.md \\; echo hi",
-    f"timeout 10 gh pr comment 1 --repo {PRIV} --body-file b.md",
+    f"gh pr comment 1 --repo {PRIV} --body-file a.md; timeout 10 gh pr comment 2 --repo {PUB} --body-file b.md",
     f"env gh pr comment 1 --repo {PRIV} --body-file b.md",
     f"GH_CONFIG_DIR=/x gh pr comment 1 --repo {PRIV} --body-file b.md",
     f"(gh pr comment 1 --repo {PRIV} --body-file b.md)",
