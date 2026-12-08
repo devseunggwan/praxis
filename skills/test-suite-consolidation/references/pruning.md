@@ -247,7 +247,30 @@ audit deletes nothing, and the scope question comes at the end anyway.
   - Before calling a main-CI skip `never-runs`, map the file against every
     other workflow's pytest targets, including target lists a script prints
     (`scripts/<x>.sh targets`) and grep-built lists — side workflows with the
-    optional dependency often run it.
+    optional dependency often run it. Then read the side job's own `-rs`
+    summary for that test: a side job that has the dependency can still skip
+    it for something else it lacks (a DuckDB extension, Airflow under
+    `--noconftest`), and a test skipped in both jobs runs nowhere.
+  - A package in the prod requirements but missing from the dev/CI
+    requirements makes every `importorskip` of it skip in CI. Resolve the
+    dev file's includes first (`-r <file>` / `-c <file>` lines pull in the
+    named file's packages), or read what CI actually installed (`pip freeze`
+    in the CI job, or `uv pip install --dry-run -r <dev file>` in a clean
+    venv). Then diff the two package-name lists (`grep -v '^[#-]' <file> |
+    sed 's/[<=>~!;[ ].*//' | tr A-Z a-z | sort -u` on each, then `diff`) and
+    list the `<` lines. Only a package absent from the resolved dev set needs
+    the same pin added to the dev file, and that is the whole fix (`uv pip
+    install --dry-run -r <dev file>` shows it adds only that package).
+  - When CI logs print only progress dots, count skips per file from them:
+    a `<file> ..s..` line plus its continuation lines (no file prefix) belong
+    to that file. Compare the per-file `s` count of a base push run and the
+    PR run as a first signal only: a never-run test that now runs shows as one
+    fewer `s` and one more `.` in its file, but so does removing a skipped
+    test and adding a different passing one. Before citing it as CI evidence,
+    compare test identities and outcomes between the two revisions (a
+    `--collect-only -q` list on each, plus a `-rs` run in the CI-pinned venv)
+    and name the test that went from skipped to passed. The progress-dot
+    total can also trail the summary line's skip count when lines wrap.
   - Enumerate never-runs files over the whole tests tree, not only the files
     a window audit touched: grep every file-level gate form (`importorskip("<dep>")`,
     `_HAS_<DEP>`, `skipif(<dep> is None …)`, and conftests that gate a directory),
