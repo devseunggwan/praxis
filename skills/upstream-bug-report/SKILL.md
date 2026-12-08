@@ -268,7 +268,14 @@ gh issue view <n> --repo <r> --json title,state,body
 ```
 
 Confirm the title, the OPEN state, and the body length against the local
-file. A body edit after posting is a new public write: show the complete
+file. Before posting, move draft-only header lines (proposed titles, target
+notes) out of the draft into a separate `*.body.md` and post that file, so
+removing them later does not become a second public write. Under Hermes,
+praxis turns the cross-boundary preflight's ask into a self-check: the first
+call does not run, and the same call runs when re-issued unchanged. When the
+user's per-action approval for that exact write is on record, re-issue the
+same command unchanged, one write per call, so the check covers exactly one
+post. A body edit after posting is a new public write: show the complete
 revised body and get an explicit approval for it before each
 `gh issue edit --body-file`, then re-read the first lines of the posted
 body. If a hook blocks the title, do not bypass it: return to Step 4,
