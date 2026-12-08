@@ -521,6 +521,15 @@ Lane verdicts are claims. Re-read the code path behind every `drop` /
 - **A collector over a tested stream** (`getX()` = collect `getXStream()`)
   is a duplicate only if the stream's tests carry every error-path case the
   collector's had; compare the case lists before dropping.
+- **Body-identical tests across two files.** They are true duplicates when
+  both files reach the same object: one module re-exports the other's
+  function or constant (`from a import f  # noqa: F401`), or both build the
+  same job definition. Keep the copy next to the module the code now lives
+  in, put one line in the dropped class's docstring naming where the case
+  lives, and prove it with one mutant that fails both copies before the drop
+  and the survivor after it. A body-identical case bound to different
+  per-class fixtures (a provider resolver, a template path) is not a
+  duplicate.
 - When re-verification shrinks the approved scope, list each kept item with
   its reason in the PR body's "Kept deliberately" section and in the approval
   ask. Never narrow silently, and correct the issue body when it overstated
