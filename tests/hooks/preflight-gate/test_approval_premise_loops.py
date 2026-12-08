@@ -67,6 +67,7 @@ QUIET = {
     "export of a kubeconfig, then reads": (
         "export KUBECONFIG=$TMPDIR/kc-prod-a.yaml; kubectl -n jobs get pods --no-headers | wc -l"),
     "single-quoted substitution is text": "echo '$(kubectl --context prod-x delete pod p)'",
+    "comment with an apostrophe inside a substitution": "echo $(ls prod-dir # it's local\n)",
 }
 
 STILL_ASKS = {
@@ -137,6 +138,29 @@ STILL_ASKS = {
     "background remote write": "kubectl delete pod p -n prod-a & for i in 1; do ls; done",
     "heredoc stays on the old path": (
         "for i in 1; do ls; done; kubectl apply -f - <<'EOF'\nmetadata:\n  namespace: prod-a\nEOF"),
+    # Review round 1 (each confirmed by running a harmless stand-in under bash).
+    "apostrophe in a comment hides the next line's substitution": (
+        "echo hi # don't\necho $(kubectl delete pod prod-api)"),
+    "apostrophe in a comment hides the next line's backtick": (
+        "mkdir -p x # it's\necho `kubectl delete pod prod-api`"),
+    "comment inside a substitution with an apostrophe": (
+        "echo $(true # it's\nkubectl delete pod prod-api)"),
+    "case pattern read as the command word": (
+        "echo $(case ls in (ls) kubectl delete pod prod-api;; esac)"),
+    "case in a loop": (
+        "for i in 1; do case ls in ls) kubectl delete pod prod-api;; esac; done; mkdir -p x"),
+    "expanded upload-pack into git fetch": (
+        "for r in '--upload-pack=kubectl delete pod prod-api;:'; do git fetch origin \"$r\"; done"),
+    "expanded unsafe-paths into git apply": (
+        "for o in --unsafe-paths; do git apply $o --directory=/mnt/prod-share p.diff; done"),
+    "export of an external diff program": (
+        "export GIT_EXTERNAL_DIFF='kubectl delete pod prod-api;:'; for f in a; do git diff $f; done"),
+    "export of PATH before a loop": "export PATH=/tmp/prod-tools:$PATH\nfor f in a; do ls $f; done",
+    "bare PATH assignment before a loop": (
+        "mkdir -p out; PATH=/tmp/prod-tools:$PATH\nfor f in a; do ls $f; done"),
+    "loop variable named PATH": "mkdir -p out; for PATH in /tmp/prod-tools; do ls; done",
+    "prefix assignment of a pager in a loop": (
+        "mkdir -p out; for f in a; do GIT_PAGER='kubectl delete pod prod-api' git log -p $f; done"),
 }
 
 

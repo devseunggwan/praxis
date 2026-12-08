@@ -67,7 +67,6 @@ from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
     SHELL_KEYWORDS,
     SHELL_SEPARATORS,
     _closing_backtick,
-    _closing_paren,
     heredoc_sources,
     iter_command_starts,
     safe_tokenize,
@@ -298,9 +297,11 @@ def _reorders(segments: list[list[str]],
 
 # What still refuses when every command is local: a function body sits in its
 # definition's arguments (`mkdir () { kubectl delete ...; }` reads as a
-# `mkdir`), and a trap, coprocess or `select` body runs out of line. A loop's
-# body is ordinary segments, read like any other.
-_DEFINES_CODE = _REORDERING - {"for", "while", "until", "do"}
+# `mkdir`), a `case` pattern reads as the command word
+# (`case ls in ls) kubectl delete ...`), and a trap, coprocess or `select`
+# body runs out of line. A loop's body is ordinary segments, read like any
+# other.
+_DEFINES_CODE = (_REORDERING - {"for", "while", "until", "do"}) | {"case"}
 
 
 def _segment_is_local(argv: list[str], git_reconfigured: bool = False) -> bool:
@@ -491,12 +492,71 @@ def _prod_output_reaches_remote(
 
 _SUBST_WORD = "__praxis_subst__"
 _MAX_SUBST_DEPTH = 4
+# bash reads `#` as a comment only at the start of a word.
+_WORD_BREAK = " \t\n;|&()<>"
+
+
+def _comment_at(text: str, i: int) -> bool:
+    return text[i] == "#" and (i == 0 or text[i - 1] in _WORD_BREAK)
+
+
+def _line_end(text: str, i: int) -> int:
+    end = text.find("\n", i)
+    return len(text) if end == -1 else end
+
+
+def _span_end(text: str, start: int) -> int | None:
+    """Index of the `)` closing a `$(` whose body starts at `start`, or None.
+
+    Quote-, comment- and nesting-aware like the shell, so `)` inside a quoted
+    string or a comment does not close the span, and an apostrophe inside a
+    comment does not open a quote."""
+    depth, i, n = 1, start, len(text)
+    in_double = False
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if text.startswith("$(", i):
+            inner = _span_end(text, i + 2)
+            if inner is None:
+                return None
+            i = inner + 1
+            continue
+        if ch == "`":
+            close = _closing_backtick(text, i + 1)
+            if close is None:
+                return None
+            i = close + 1
+            continue
+        if in_double:
+            in_double = ch != '"'
+        elif ch == "'":
+            close = text.find("'", i + 1)
+            if close == -1:
+                return None
+            i = close
+        elif ch == '"':
+            in_double = True
+        elif _comment_at(text, i):
+            i = _line_end(text, i)
+            continue
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return i
+        i += 1
+    return None
 
 
 def _split_substitutions(text: str) -> tuple[str, list[str]] | None:
     """`text` with each active `$( ... )` / backtick span replaced by one
-    word, and the inner text of those spans; None when one cannot be closed
-    or a process substitution runs. Inside single quotes both are text."""
+    word, and the inner text of those spans; None when one cannot be closed,
+    a process substitution runs, or the quoting is one this walker does not
+    model. Inside single quotes and comments both are text."""
     out: list[str] = []
     spans: list[str] = []
     i, n = 0, len(text)
@@ -512,15 +572,20 @@ def _split_substitutions(text: str) -> tuple[str, list[str]] | None:
             out.append(text[i:i + 2])
             i += 2
             continue
+        if not in_double and _comment_at(text, i):
+            end = _line_end(text, i)
+            out.append(text[i:end])
+            i = end
+            continue
         if ch == "'" and not in_double:
             in_single = True
         elif ch == '"':
             in_double = not in_double
         elif text.startswith(("<(", ">(", "$'"), i):
-            return None  # a process substitution, or quoting this walker does not model
+            return None
         elif text.startswith("$(", i) or ch == "`":
             start = i + (2 if ch == "$" else 1)
-            end = (_closing_paren(text, start) if ch == "$"
+            end = (_span_end(text, start) if ch == "$"
                    else _closing_backtick(text, start))
             if end is None:
                 return None
@@ -565,12 +630,39 @@ _EXPANSION_SAFE = frozenset((
 # Verb-first CLIs: an expansion before the verb can become the verb or shift
 # it (`kubectl --context $(echo x delete) get`), one after it is a value.
 # `gh api` (`-X DELETE`) and `git grep` (`-O <program>`) take an expanded
-# flag that writes or runs something, so they refuse any expansion.
+# flag that writes or runs something, so they refuse any expansion; so does a
+# git subcommand that is local rather than read-only, since an expanded
+# `--upload-pack=<program>` or `--unsafe-paths` gets past the literal check
+# in `_git_is_local`.
 _VERB_BINARIES = frozenset(("git", "gh", "kubectl", "aws", "docker"))
 
 
 def _is_expanded(tok: str) -> bool:
     return "$" in tok or _SUBST_WORD in tok
+
+
+# Names a loop, an assignment or `export` may set without changing what a
+# later command runs. Closed: a lower-case or one-letter name is a script's
+# own variable, and four names only choose which AWS profile, region or
+# kube config a read uses, as `--profile` and `--kubeconfig` already do.
+# Anything else (`PATH`, `GIT_EXTERNAL_DIFF`, `PAGER`, `BASH_ENV`,
+# `LD_PRELOAD`, `DYLD_*`, ...) can make a read-only command run a program.
+_TARGET_VARS = frozenset(("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "KUBECONFIG"))
+_SCRIPT_VAR_RE = re.compile(r"[a-z_][a-z0-9_]*|[A-Z]")
+
+
+def _sets_only_inert_names(argv: list[str]) -> bool:
+    """Every name the segment assigns -- a `for` variable, a prefix or bare
+    assignment, an `export` argument -- is a script variable or a target
+    selector."""
+    rest = strip_prefix(argv)
+    peeled = argv[:len(argv) - len(rest)]
+    names = [tok.split("=", 1)[0].rstrip("+") for tok in peeled if _ASSIGNMENT_RE.match(tok)]
+    if "for" in peeled:
+        names.append(rest[0] if rest else "")
+    if rest[:1] == ["export"]:
+        names.extend(tok.split("=", 1)[0] for tok in rest[1:])
+    return all(name in _TARGET_VARS or _SCRIPT_VAR_RE.fullmatch(name) for name in names)
 
 
 def _is_header(argv: list[str]) -> bool:
@@ -607,6 +699,8 @@ def _expansions_are_inert(argv: list[str]) -> bool:
         return False
     sub = _subcommand(binary, argv)
     if sub is None or (binary, sub) in (("gh", "api"), ("git", "grep")):
+        return False
+    if binary == "git" and not _segment_is_readonly(argv):
         return False
     return expanded[0] > _verb_index(binary, argv, sub)
 
@@ -667,9 +761,10 @@ def _walk_every_command(command: str) -> bool:
         return False
     git_reconfigured = _git_reconfigured(segments)
     return all(
-        _is_header(seg) or _is_export(seg)
-        or (_expansions_are_inert(seg)
-            and (_segment_is_local(seg, git_reconfigured) or _aws_reads(seg)))
+        _sets_only_inert_names(seg)
+        and (_is_header(seg) or _is_export(seg)
+             or (_expansions_are_inert(seg)
+                 and (_segment_is_local(seg, git_reconfigured) or _aws_reads(seg))))
         for seg in segments)
 
 

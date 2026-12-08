@@ -524,9 +524,12 @@ The shape is closed. The gate is quiet only when all of these hold:
   answer: a heredoc body is input to a program whose reading the gate cannot
   check.
 - **Every substitution can be extracted.** A walker that tracks single and
-  double quotes lifts each active `$( ... )` and backtick span, recursively,
-  up to four levels, and puts one placeholder word in its place. Inside single
-  quotes both are text (a JMESPath `--query` value with backticks runs nothing).
+  double quotes and comments lifts each active `$( ... )` and backtick span,
+  recursively, up to four levels, and puts one placeholder word in its place.
+  Inside single quotes and comments both are text (a JMESPath `--query` value
+  with backticks runs nothing), and an apostrophe in a comment opens no quote
+  (`echo hi # don't` followed by a line with `$(...)` still has that
+  substitution read).
   The walker refuses an unclosed span, a process substitution (`<(`, `>(`),
   ANSI-C quoting (`$'...'`, where `\'` is a quote character and a plain scan
   can read a running substitution as quoted text), and a fifth level.
@@ -552,21 +555,36 @@ The shape is closed. The gate is quiet only when all of these hold:
   `c='x delete'`). `gh api` (`-X DELETE`) and `git grep` (`-O <program>`)
   refuse an expanded word anywhere; `rg` (`--pre`), `find` (`-exec`), `sort`
   (`--compress-program`) and `sed` (the `e` command) are not in the list. An
-  expanded command word (`$c delete ...`) refuses.
+  expanded command word (`$c delete ...`) refuses. A `git` subcommand that is
+  local rather than read-only (`fetch`, `apply`, `commit`, ...) refuses an
+  expanded word too: the local rule checks `--upload-pack` and
+  `--unsafe-paths` only in literal words.
+- **Every name the command sets is inert.** A `for` variable, a bare or
+  prefix assignment and an `export` argument may set only a lower-case or
+  one-letter name (a script's own variable) or one of `AWS_PROFILE`,
+  `AWS_REGION`, `AWS_DEFAULT_REGION`, `KUBECONFIG`, which choose where a read
+  goes as `--profile` and `--kubeconfig` already do. `PATH`,
+  `GIT_EXTERNAL_DIFF`, a pager, `BASH_ENV` or `LD_PRELOAD` can make a
+  read-only command run a program, so setting them refuses.
 
 Anything else keeps the old fallback, which asks. A function definition
-(`f()`, `f ( )`, `function f`), `trap`, `coproc` and `select` refuse wherever
-they appear: a function body sits in its definition's arguments, so
-`mkdir () { kubectl delete ...; }` would otherwise read as a `mkdir`. `eval`,
-`xargs`, `while read` and a call to a function are not read-only or local, so
-they ask too. Any exception in this check refuses rather than reaching the
-fail-open wrapper.
+(`f()`, `f ( )`, `function f`), `case`, `trap`, `coproc` and `select` refuse
+wherever they appear: a function body sits in its definition's arguments, so
+`mkdir () { kubectl delete ...; }` would otherwise read as a `mkdir`, and a
+`case` pattern reads as the command word (`case ls in ls) kubectl delete`).
+`eval`, `xargs`, `while read` and a call to a function are not read-only or
+local, so they ask too. Any exception in this check refuses rather than
+reaching the fail-open wrapper.
 
-Accepted ceiling, unchanged from `main`: the shared read-only classifier,
-which runs before this gate's own checks, reads `$var` as a literal word and
-drops a line it cannot parse. `for m in -XDELETE; do gh api $m ...; done` on
-its own is therefore quiet on `main` and on this branch; the suite pins these
-shapes with a local first segment so they reach the check above.
+Accepted ceilings, unchanged from `main`: the shared read-only classifier,
+which runs before this gate's own checks, reads `$var` as a literal word,
+drops a line it cannot parse, and peels prefix assignments
+(`GIT_PAGER=<program> git log`). Such a command with nothing else in it is
+quiet on `main` and on this branch; the suite pins these shapes with a local
+first segment so they reach the check above. A redirect into a file counts
+as local here as in the split above, so a loop writing `> /mnt/<share>/f`
+into a network mount is quiet, as `echo x > /mnt/<share>/f; mkdir y` already
+is on `main`.
 
 Replay over local session history (66,548 distinct Bash commands, not
 committed): main asks 560, this branch asks 527. All 33 that stopped were read
