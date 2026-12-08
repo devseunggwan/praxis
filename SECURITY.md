@@ -59,6 +59,7 @@ drift.
 |---------------------------------------------------------------|-------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
 | `hooks/preflight-gate/pre-gh-pr-create-dedup-gate/impl.py`    | `gh pr list --repo <r> --state all --search <kw> --json ...`            | Search existing PRs before creating a new one                                                              |
 | `hooks/preflight-gate/internal-token-leak-gate/impl.py`       | `gh api repos/<owner>/<repo> --jq .visibility`                          | Decide whether the write target is public before blocking on an internal identifier                        |
+| `hooks/preflight-gate/cross-boundary-preflight/impl.py`       | `gh repo view <owner>/<repo> --json visibility,url`                     | Opt-in (`PRAXIS_CROSS_BOUNDARY_OWN_ORGS`): confirm an own-org write target is private or internal before skipping the ask |
 | `hooks/preflight-gate/merge-gate/refetch.py`                  | `gh pr view <N> --json state,mergeStateStatus,mergeable,isDraft`        | Re-fetch live PR state before a PR-state-contingent AskUserQuestion                                        |
 | `hooks/preflight-gate/merge-gate/worktree.py`                 | `gh pr view <identifier> --json headRefName -q .headRefName`            | Resolve a PR's live head branch before checking it against `git worktree list`                             |
 | `hooks/preflight-gate/merge-gate/perfleak.py`                 | `gh pr view <identifier> --json url,headRefOid`                         | Resolve the merge head for its review record; unresolved denies (opt-in)                                   |
@@ -71,7 +72,7 @@ drift.
 
 | Hook | Command | Purpose |
 | ------ | --------- | --------- |
-| `hooks/preflight-gate/cross-boundary-preflight/impl.py` | `git -C <cwd> config --local --get-regexp <remote url / gh-resolved>` | Resolve the repository a repo-less `gh` write would target — reads the checkout's own remotes and any `gh repo set-default` marker, so the approval prompt names the repo that receives the write rather than merely `origin`. Local config read only; no network and no `gh` invocation |
+| `hooks/preflight-gate/cross-boundary-preflight/impl.py` | `git -C <cwd> config --local --get-regexp <remote url / gh-resolved>` | Resolve the repository a repo-less `gh` write would target — reads the checkout's own remotes and any `gh repo set-default` marker, so the approval prompt names the repo that receives the write rather than merely `origin`. Local config read only; no network. The hook's only `gh` call is the opt-in visibility lookup listed under `gh` above |
 | `hooks/preflight-gate/block-unmatched-glob/impl.py` | `zsh -lc setopt` | Confirm the executing shell actually aborts on an unmatched glob before the gate can block |
 | `hooks/preflight-gate/block-unmatched-glob/impl.py` | `zsh -f -c 'setopt nomatch; : <pattern>'` | Ask zsh whether a candidate pattern expands; `:` is a no-op builtin, so expansion is the only effect |
 

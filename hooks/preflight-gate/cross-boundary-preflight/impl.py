@@ -46,6 +46,12 @@ Intercepts three patterns:
 3. HEREDOC_BODY — `gh pr create / issue create` with a `<<` heredoc operator
    in the same command segment. Hard-blocks (exit 2) and suggests --body-file.
 
+Opt-in own-org check (issue #1761): with `PRAXIS_CROSS_BOUNDARY_OWN_ORGS`
+set, a call whose every write targets a listed owner's repository, which
+`gh repo view` confirms is private or internal on github.com, and whose shape
+leaves nothing able to move a write, passes without the ask. Anything unknown
+still asks. Unset, no `gh` call is made and every verdict is unchanged.
+
 Related hooks that cover adjacent scenarios:
   block-gh-state-all               → gh search --state all
   block-pr-without-caller-evidence → gh pr create without Caller chain verified:
@@ -67,19 +73,24 @@ with the marker in the command shell portion only.
 """
 from __future__ import annotations
 
+import json
+import math
 import os
 import re
 import subprocess
 import sys
+import time
 import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent.parent.parent / "_lib"))
 from _hook_runtime import (  # type: ignore[import-not-found]  # noqa: E402
     MIN_SUBPROC_BUDGET_SEC,
+    budgeted_deadline,
     fail_open,
     remaining_budget,
 )
 from _hook_io import emit_decision  # type: ignore[import-not-found]  # noqa: E402
+from _paths import resolve_cache_file  # type: ignore[import-not-found]  # noqa: E402
 from _hosts import (  # type: ignore[import-not-found]  # noqa: E402
     installed_hook_names,
     runtime_host,
@@ -730,13 +741,18 @@ def _resolve_effective_repo(
     cwd: str,
     env_repo: str | None,
     cache: dict[str, dict[str, dict[str, str]] | None],
-) -> tuple[str, str, str]:
+) -> tuple[str, str, str, str | None]:
     """Resolve the repo a repo-less `gh` write would actually target.
 
-    Returns (status, repo_or_reason, selector):
-      (_RESOLVED,   "owner/repo", "<how it was decided>")
-      (_UNRESOLVED, "<reason>",   "")   → ask, naming no repo
-      (_SILENT,     "",           "")   → exit 0 with no output
+    Returns (status, repo_or_reason, selector, host):
+      (_RESOLVED,   "owner/repo", "<how it was decided>", host or None)
+      (_UNRESOLVED, "<reason>",   "", None)   → ask, naming no repo
+      (_SILENT,     "",           "", None)   → exit 0 with no output
+
+    `host` is the host the selector names (a remote URL's host, or the host
+    part of a host-qualified `GH_REPO`), None when the selector names none and
+    gh's default host applies. The checklist does not print it; the own-org
+    release (issue #1761) needs it, because the slug alone reads as github.com.
 
     The precedence is gh's, not this hook's convenience. See the module
     docstring for where each step is read out of `cli/cli`.
@@ -745,29 +761,36 @@ def _resolve_effective_repo(
     if env_repo:
         slug = _parse_full_name(env_repo)
         if slug:
-            return (_RESOLVED, slug, f"{GH_REPO_ENV} — overrides the checkout's remotes")
+            return (
+                _RESOLVED,
+                slug,
+                f"{GH_REPO_ENV} — overrides the checkout's remotes",
+                _selector_host(env_repo),
+            )
         return (
             _UNRESOLVED,
             f"UNRESOLVED — {GH_REPO_ENV} is set and outranks the checkout, "
             "but its value is not a repository name this hook can parse",
             "",
+            None,
         )
 
     if cwd not in cache:
         cache[cwd] = _read_remote_config(cwd)
     remotes = cache[cwd]
     if not remotes:
-        return (_SILENT, "", "")
+        return (_SILENT, "", "", None)
 
     order = _remote_order(remotes)
     if not order:
-        return (_SILENT, "", "")
+        return (_SILENT, "", "", None)
 
     # 2. `gh repo set-default` — the first resolved remote in gh's order wins.
     for name in order:
         resolution = remotes[name].get("gh-resolved", "")
         if not resolution:
             continue
+        remote_host = _url_host(remotes[name].get("url", ""))
         selector = (
             f"git config remote.{name}.gh-resolved — set by `gh repo set-default`, "
             "local read, no network call"
@@ -776,14 +799,15 @@ def _resolve_effective_repo(
             slug = _slug_from_url(remotes[name].get("url", ""))
             # A non-GitHub remote yields no slug and gh could not write to it
             # either — unchanged fail-open, not a guess withheld.
-            return (_RESOLVED, slug, selector) if slug else (_SILENT, "", "")
+            return (_RESOLVED, slug, selector, remote_host) if slug else (_SILENT, "", "", None)
         slug = _parse_full_name(resolution)
         if slug:
-            return (_RESOLVED, slug, selector)
+            return (_RESOLVED, slug, selector, _selector_host(resolution) or remote_host)
         return (
             _UNRESOLVED,
             "UNRESOLVED — `gh repo set-default` names a repository this hook cannot parse",
             "",
+            None,
         )
 
     # 3. First remote in gh's order. NOT unconditionally `origin`: a fork
@@ -792,12 +816,13 @@ def _resolve_effective_repo(
     name = order[0]
     slug = _slug_from_url(remotes[name].get("url", ""))
     if not slug:
-        return (_SILENT, "", "")
+        return (_SILENT, "", "", None)
     note = "" if name.lower() == "origin" else ", which gh prefers over `origin`"
     return (
         _RESOLVED,
         slug,
         f"git remote `{name}`{note} — local read, no network call",
+        _url_host(remotes[name].get("url", "")),
     )
 
 
@@ -839,6 +864,332 @@ def _has_heredoc(seg: list[Token]) -> bool:
             continue
         return True
     return False
+
+
+# ---------------------------------------------------------------------------
+# Own-org private repos (issue #1761)
+# ---------------------------------------------------------------------------
+#
+# Item ① has always said an own-org private or internal repo needs no
+# per-action approval once its visibility is confirmed, and the agent then ran
+# `gh repo view --json visibility` by hand and re-issued with the ack marker.
+# With `PRAXIS_CROSS_BOUNDARY_OWN_ORGS` set the hook runs that probe itself and
+# stays silent when every write in the call is confirmed private or internal.
+# Unset (the default) the hook makes no `gh` call and decides exactly as before.
+#
+# This opens a release path, so a false release (a public write let through)
+# is the defect to avoid; one more ask is the acceptable miss. Every unknown
+# therefore asks: an unparseable target, an owner outside the list, a host
+# other than github.com, a `gh` error or timeout, an answer whose `url` is not
+# the named repo, and any call shape in which something could move a write
+# after the hook resolved its target (`_release_shape_ok`).
+
+OWN_ORGS_ENV = "PRAXIS_CROSS_BOUNDARY_OWN_ORGS"
+VISIBILITY_CACHE_PATH_ENV = "PRAXIS_CROSS_BOUNDARY_VISIBILITY_CACHE_PATH"
+VISIBILITY_CACHE_FILE = "cross-boundary-visibility.json"
+# Short, because a repo made public inside the window would still be released.
+VISIBILITY_CACHE_TTL_SEC = 300
+# Shared by every lookup in one call. The git read above may already have used
+# up to GIT_TIMEOUT_SEC of the 5s manifest timeout, and a hook killed at the
+# timeout fails open, which here would be a release.
+GH_PROBE_BUDGET_SEC = 2.5
+MAX_PROBED_TARGETS = 3
+_RELEASE_VISIBILITY = frozenset({"PRIVATE", "INTERNAL"})
+
+# Shell text that hides a command or a word from the tokenizer. Checked outside
+# single quotes only, so a jq filter such as '"\(.state)"' stays allowed.
+_RELEASE_REJECT_TEXT = ("$(", "`", "<(", ">(", "<<", "\\")
+# `2>&1`: the tokenizer splits it at `&` into a segment named `1`.
+_FD_DUP_RE = re.compile(r"\d?>&\d\b")
+_DEV_NULL_REDIRECT_RE = re.compile(r"\d?>\s*/dev/null\b")
+# Commands that read text and write it to stdout, and cannot start a program.
+_TEXT_FILTERS = frozenset({
+    "cat", "cut", "echo", "egrep", "fgrep", "grep", "head", "jq", "printf",
+    "tail", "tr", "true", "uniq", "wc",
+})
+# gh top-level commands that are built in. Anything else may be an extension,
+# which runs arbitrary code; `auth`, `config` and `alias` change how a later gh
+# call resolves its account, host or command.
+_GH_RELEASE_OBJECTS = frozenset({
+    "api", "issue", "label", "pr", "release", "repo", "run", "search",
+    "status", "workflow",
+})
+_URL_HOST_RE = re.compile(
+    r"^(?:[A-Za-z][A-Za-z0-9+.\-]*://)?(?:[^/@\s]+@)?([A-Za-z0-9_.\-]+)(?::\d+)?[:/]"
+)
+_HTTP_REPO_URL_RE = re.compile(r"^https?://([^/\s]+)/([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
+
+
+def _own_orgs() -> frozenset[str]:
+    """Lowercased owner logins from PRAXIS_CROSS_BOUNDARY_OWN_ORGS; empty = off."""
+    raw = os.environ.get(OWN_ORGS_ENV, "")
+    return frozenset(o.strip().lower() for o in raw.split(",") if o.strip())
+
+
+def _url_host(url: str) -> str | None:
+    """Lowercased host of a remote URL (scp or scheme form), else None."""
+    m = _URL_HOST_RE.match((url or "").strip())
+    return m.group(1).lower() if m else None
+
+
+def _selector_host(value: str) -> str | None:
+    """Host named by a gh repo selector (`HOST/OWNER/REPO` or a URL), else None."""
+    value = (value or "").strip().rstrip("/")
+    m = _HTTP_REPO_URL_RE.match(value)
+    if m:
+        return m.group(1).lower()
+    parts = value.split("/")
+    if len(parts) == 3 and all(_NAME_SEGMENT_RE.match(p) for p in parts):
+        return parts[0].lower()
+    return None
+
+
+def _target_selector(value: str | None) -> str | None:
+    """The `gh repo view` selector for a write target, or None when it is not
+    a plain github.com repository name.
+
+    Returns `owner/repo` (gh's default host applies, read back through the
+    answer's `url`) or `github.com/owner/repo`. A URL is reduced to the latter.
+    """
+    if not value or value.startswith("UNRESOLVED"):
+        return None
+    value = value.strip().rstrip("/")
+    m = _HTTP_REPO_URL_RE.match(value)
+    parts = [m.group(1), m.group(2), m.group(3)] if m else value.split("/")
+    if len(parts) not in (2, 3) or not all(_NAME_SEGMENT_RE.match(p) for p in parts):
+        return None
+    if len(parts) == 3 and parts[0].lower() != _DEFAULT_GH_HOST:
+        return None
+    return "/".join(parts)
+
+
+def _has_url_positional(argv: list[Token]) -> bool:
+    """A positional URL (`gh pr comment https://…/pull/1`) names the target
+    itself, and gh prefers it over `--repo`."""
+    return any(t.role == TokenRole.POSITIONAL and "://" in t.text for t in argv)
+
+
+def _outside_single_quotes(command: str) -> str:
+    """`command` with every single-quoted span removed.
+
+    Exact when the text holds no backslash outside single quotes, and any such
+    backslash rejects the release anyway.
+    """
+    out: list[str] = []
+    in_single = in_double = False
+    for ch in command:
+        if in_single:
+            if ch == "'":
+                in_single = False
+            continue
+        if ch == "'" and not in_double:
+            in_single = True
+            continue
+        if ch == '"':
+            in_double = not in_double
+        out.append(ch)
+    return "".join(out)
+
+
+def _git_is_plain(words: list[str]) -> bool:
+    """`git [-C <dir>]... <subcommand> …`: no other global option (`-c`,
+    `--exec-path`, `--git-dir`, …), which could start another program."""
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] != "-C" or i + 1 >= len(words):
+            return False
+        i += 2
+    return True
+
+
+def _gh_is_plain(argv: list[Token]) -> bool:
+    """A built-in gh command that does not change how a later gh call resolves."""
+    positionals = [t.text for t in argv[1:] if t.role == TokenRole.POSITIONAL]
+    if not positionals:
+        return True
+    obj = positionals[0]
+    if obj not in _GH_RELEASE_OBJECTS:
+        return False
+    return not (obj == "repo" and positionals[1:2] == ["set-default"])
+
+
+def _release_shape_ok(command: str, repo_less: bool) -> bool:
+    """True when nothing in the call can move a write after the hook resolved it.
+
+    A closed allow list rather than a list of known bypasses. Every segment is
+    one of: a built-in `gh` command, `cd <dir>`, a text filter, or (only when
+    every target was named in the command) a `git` command with no global
+    option but `-C`. Each must start with the command word itself: an
+    assignment, `env`, `timeout`, `xargs` or a group before it keeps the ask.
+    No redirection but to /dev/null or `N>&M`: a file write could rewrite the
+    gh or git config a later write resolves through. A repo-less target is
+    read from `.git/config`, so a call with one also refuses `git`.
+    """
+    text = _outside_single_quotes(command)
+    if any(s in text for s in _RELEASE_REJECT_TEXT):
+        return False
+    if ">" in _DEV_NULL_REDIRECT_RE.sub("", _FD_DUP_RE.sub("", text)):
+        return False
+    for seg in tokenize_with_roles(_FD_DUP_RE.sub(" ", command), _FLAG_VALUE_SPEC):
+        if not seg:
+            continue
+        head = seg[0]
+        if head.role != TokenRole.COMMAND or head.text[:1] in _GROUP_PREFIX_CHARS:
+            return False
+        word = head.text
+        if _is_gh_binary(word):
+            if not _gh_is_plain(seg):
+                return False
+        elif word == "cd":
+            if len(seg) != 2 or seg[1].role != TokenRole.POSITIONAL:
+                return False
+        elif word == "git":
+            if repo_less or not _git_is_plain([t.text for t in seg]):
+                return False
+        elif word not in _TEXT_FILTERS:
+            return False
+    return True
+
+
+def _read_visibility_cache(path: str) -> dict[str, object]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_visibility_cache(path: str, data: dict[str, object]) -> None:
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _fresh(entry: object, now: float) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    ts = entry.get("ts")
+    return (
+        isinstance(ts, (int, float))
+        and math.isfinite(ts)
+        and 0 <= now - ts < VISIBILITY_CACHE_TTL_SEC
+        and isinstance(entry.get("visibility"), str)
+        and isinstance(entry.get("url"), str)
+    )
+
+
+def _probe_visibility(selector: str, deadline: float) -> tuple[str, str] | None:
+    """(VISIBILITY, url) from `gh repo view`, or None on any failure."""
+    timeout = min(GH_PROBE_BUDGET_SEC, deadline - time.monotonic())
+    if timeout < MIN_SUBPROC_BUDGET_SEC:
+        return None
+    try:
+        proc = subprocess.run(
+            ["gh", "repo", "view", selector, "--json", "visibility,url"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    vis, url = data.get("visibility"), data.get("url")
+    if not isinstance(vis, str) or not isinstance(url, str):
+        return None
+    return vis.upper(), url
+
+
+def _visibility(selector: str, session_id: str | None, deadline: float) -> tuple[str, str] | None:
+    """Cached `_probe_visibility`. The key carries the ambient GH_HOST, which
+    decides the host a bare `owner/repo` is read from. Failures are not cached."""
+    key = f"{selector.lower()}|{os.environ.get(GH_HOST_ENV, '').strip().lower()}"
+    path = os.environ.get(VISIBILITY_CACHE_PATH_ENV) or resolve_cache_file(
+        VISIBILITY_CACHE_FILE, session_id=session_id
+    )
+    cache = _read_visibility_cache(path)
+    now = time.time()
+    entry = cache.get(key)
+    if isinstance(entry, dict) and _fresh(entry, now):
+        return entry["visibility"], entry["url"]
+    answer = _probe_visibility(selector, deadline)
+    if answer is None:
+        return None
+    kept: dict[str, object] = {k: v for k, v in cache.items() if _fresh(v, now)}
+    kept[key] = {"visibility": answer[0], "url": answer[1], "ts": now}
+    _write_visibility_cache(path, kept)
+    return answer
+
+
+def _confirmed_private(selector: str, session_id: str | None, deadline: float) -> bool:
+    owner, repo = selector.split("/")[-2:]
+    answer = _visibility(selector, session_id, deadline)
+    if answer is None:
+        return False
+    vis, url = answer
+    expected = f"https://{_DEFAULT_GH_HOST}/{owner}/{repo}".lower()
+    return vis in _RELEASE_VISIBILITY and url.rstrip("/").lower() == expected
+
+
+def _unreleased_reason(
+    command: str,
+    deferred: list[tuple[str, str | None]],
+    own_orgs: frozenset[str],
+    repo_less: bool,
+    session_id: str | None,
+) -> str | None:
+    """The ask to emit for the call's deferred writes, or None to stay silent.
+
+    Each entry is (checklist, selector-or-None). The checklist of the first
+    write that is not confirmed is returned, so the prompt names that repo,
+    with one line saying why the own-org check did not clear it: item ① says
+    the hook cannot see visibility, which is no longer the whole story here.
+    Any exception asks: the hook is `@fail_open`, and an exception escaping to
+    it would be a release.
+    """
+    def why(reason: str, text: str) -> str:
+        return f"{reason}\n\nOwn-org check ({OWN_ORGS_ENV}): not cleared, {text}."
+
+    try:
+        if not _release_shape_ok(command, repo_less):
+            return why(
+                deferred[0][0],
+                "the call holds a step the hook does not trust to leave the"
+                " target alone (a substitution, redirect, wrapper, assignment"
+                " or a command other than gh, cd, git or a text filter)",
+            )
+        for reason, selector in deferred:
+            if selector is None or selector.split("/")[-2].lower() not in own_orgs:
+                return why(reason, "the target is not a github.com repository of a listed owner")
+        if len({s.lower() for _, s in deferred if s}) > MAX_PROBED_TARGETS:
+            return why(deferred[0][0], f"more than {MAX_PROBED_TARGETS} targets in one call")
+        deadline = budgeted_deadline(GH_PROBE_BUDGET_SEC)
+        for reason, selector in deferred:
+            if selector is None or not _confirmed_private(selector, session_id, deadline):
+                return why(
+                    reason,
+                    f"`gh repo view {selector} --json visibility,url` did not confirm"
+                    " a private or internal github.com repository",
+                )
+        return None
+    except Exception:
+        return why(deferred[0][0], "the check itself failed")
 
 
 # ---------------------------------------------------------------------------
@@ -991,6 +1342,21 @@ def main() -> int:
     if not segments:
         return 0
 
+    # Issue #1761. Unset: the first ask is emitted at once, as before. Set:
+    # every write's checklist and target are collected and decided together
+    # after the loop, because a release must clear every write in the call.
+    own_orgs = _own_orgs()
+    deferred: list[tuple[str, str | None]] = []
+    repo_less_target = False
+
+    def ask(reason: str, selector: str | None) -> bool:
+        """Emit now (True: stop) or defer the ask to the release decision."""
+        if not own_orgs:
+            _emit_ask(reason)
+            return True
+        deferred.append((reason, selector))
+        return False
+
     # Effective working directory for the repo-less arm. Claude Code's
     # PreToolUse payload carries `cwd`; siblings (anchor-comment-gate,
     # path-probe-gate) both read it with an os.getcwd()
@@ -1052,6 +1418,10 @@ def main() -> int:
         subcommand = _gh_write_subcommand(seg, seg_argv)
         api_repo: str | None = None
         api_input = False
+        # A URL in the command names the target itself: gh prefers a PR/issue
+        # URL argument over `--repo`, and a full-URL `gh api` endpoint carries
+        # its own host. Such a write is never released (issue #1761).
+        names_url = False
         if subcommand is None:
             # `gh api` arm (issue #1435). The shape test is the shared one the
             # advisory hooks already use, so a write surface is recognized in
@@ -1078,6 +1448,9 @@ def main() -> int:
                 continue
             subcommand = (GH_API_OBJECT, api_verb)
             api_input = api_call.has_input
+            names_url = "://" in (api_call.path or "")
+        else:
+            names_url = _has_url_positional(seg_argv)
 
         # Check 1: heredoc in same segment → hard block (marker-independent).
         # Scoped to the noun/verb writes: the block message prescribes
@@ -1104,7 +1477,7 @@ def main() -> int:
         # gh fills it from the checkout — so it falls through to Check 3 and is
         # resolved exactly like a repo-less write.
         if api_repo is not None:
-            _emit_ask(
+            if ask(
                 _build_checklist(
                     subcommand,
                     api_repo,
@@ -1113,19 +1486,23 @@ def main() -> int:
                     host=runtime_host(),
                     api_input=api_input,
                 )
-                + compound_cascade_hint(command)
-            )
-            return 0
+                + compound_cascade_hint(command),
+                None if names_url else _target_selector(api_repo),
+            ):
+                return 0
+            continue
 
         has_repo, repo_val = _has_repo_flag(seg)
         if has_repo:
-            _emit_ask(
+            if ask(
                 _build_checklist(
                     subcommand, repo_val, host=runtime_host(), api_input=api_input
                 )
-                + compound_cascade_hint(command)
-            )
-            return 0
+                + compound_cascade_hint(command),
+                None if names_url else _target_selector(repo_val),
+            ):
+                return 0
+            continue
 
         # Check 3: no --repo flag → the write still targets the repo `gh`
         # infers from the checkout. Resolve it locally and ask with the same
@@ -1144,7 +1521,7 @@ def main() -> int:
         # which checkout the command lands in too — asking `UNRESOLVED` there
         # would hide a target this hook can name exactly.
         if not env_repo_is_known and inline_env_repo is None:
-            _emit_ask(
+            if ask(
                 _build_checklist(
                     subcommand,
                     "UNRESOLVED — a `GH_REPO` change in this command could not be evaluated",
@@ -1152,16 +1529,18 @@ def main() -> int:
                     host=runtime_host(),
                     api_input=api_input,
                 )
-                + compound_cascade_hint(command)
-            )
-            return 0
+                + compound_cascade_hint(command),
+                None,
+            ):
+                return 0
+            continue
 
         if not cwd_is_known and not env_repo:
             # `from_flag=False` is not cosmetic: the flag header renders the
             # repo INSIDE the command line, so omitting it printed
             # "`gh issue create --repo UNRESOLVED — …`" — an approval prompt
             # quoting a `--repo` flag the command does not carry.
-            _emit_ask(
+            if ask(
                 _build_checklist(
                     subcommand,
                     "UNRESOLVED — a `cd` in this command could not be modeled",
@@ -1169,9 +1548,11 @@ def main() -> int:
                     host=runtime_host(),
                     api_input=api_input,
                 )
-                + compound_cascade_hint(command)
-            )
-            return 0
+                + compound_cascade_hint(command),
+                None,
+            ):
+                return 0
+            continue
 
         # `resolved_repos` memoizes the git READ, not the verdict, because the
         # verdict now also depends on a per-segment `GH_REPO=` prefix. The
@@ -1183,11 +1564,17 @@ def main() -> int:
         # segments accumulates, and three such segments already exceed the
         # manifest's 5s budget, at which point the hook is killed (fail-open)
         # and the user has still waited the whole timeout.
-        status, implicit_repo, selector = _resolve_effective_repo(
+        status, implicit_repo, selector, implicit_host = _resolve_effective_repo(
             effective_cwd, env_repo, resolved_repos
         )
         if status in (_RESOLVED, _UNRESOLVED):
-            _emit_ask(
+            repo_less_target = True
+            target = None
+            if status == _RESOLVED and not names_url:
+                target = _target_selector(
+                    f"{implicit_host}/{implicit_repo}" if implicit_host else implicit_repo
+                )
+            if ask(
                 _build_checklist(
                     subcommand,
                     implicit_repo,
@@ -1196,10 +1583,17 @@ def main() -> int:
                     host=runtime_host(),
                     api_input=api_input,
                 )
-                + compound_cascade_hint(command)
-            )
-            return 0
+                + compound_cascade_hint(command),
+                target,
+            ):
+                return 0
 
+    if deferred:
+        reason = _unreleased_reason(
+            command, deferred, own_orgs, repo_less_target, payload.get("session_id")
+        )
+        if reason is not None:
+            _emit_ask(reason)
     return 0
 
 

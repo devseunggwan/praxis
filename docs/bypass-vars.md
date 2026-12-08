@@ -153,6 +153,7 @@ per-hook `spec.md` before promoting any of them.
 | `PRAXIS_SKIP_JEV_ROUTING` | `cmux-delegate` (skill, not a hook) | `1` stops the delegation route script from calling TypeSafe's System One API, so an omitted `--model` keeps the pre-jev default. See [`../PRIVACY.md`](../PRIVACY.md) Direct egress (issue #1481) |
 | `PRAXIS_RESPONSE_LANGUAGE` | `postcompact-context`, `response-language-nudge` | User's response-language instruction. `postcompact-context` echoes it verbatim as one context line; `response-language-nudge` additionally requires it to normalize to Korean before it runs its drift check. No default, no hardcoded language — unset or blank leaves both hooks' output unchanged (issue #1476) |
 | `PRAXIS_MERGE_APPROVAL_PROVIDER` | `merge-gate` | Absolute path to a host approval provider that reports a merge answer the human gave in the host's own channel. Not an opt-out: praxis still checks the briefing and spends one approval per merge, and the hook process environment is set by the host, never by an inline prefix. Unset leaves both gates unchanged (issue #1639; contract in the merge gate's spec → *Host approval provider*) |
+| `PRAXIS_CROSS_BOUNDARY_OWN_ORGS` | `cross-boundary-preflight` | Comma-separated owner logins of the user's own orgs. A call whose every write targets one of them, and which `gh repo view` confirms is a private or internal github.com repo, passes without the ask; a public repo, any other owner, a lookup failure or an untrusted call shape still asks. Unset: no `gh` call, behavior unchanged (issue #1761; spec → *Own-org private repos*) |
 
 ## Path / test (relocate state, caches, logs)
 
@@ -167,6 +168,7 @@ per-hook `spec.md` before promoting any of them.
 | `PRAXIS_BYPASS_ROUTE_SIGNAL_FILE` | `~/.praxis/telemetry/bypass-route-events-<date>.jsonl` | `bypass-route-signal` |
 | `PRAXIS_MEMORY_DIR` | memory store dir | `memory-hint`, `momentum-rule-retrieval-gate`, `merge-gate` |
 | `PRAXIS_INTERNAL_TOKEN_CACHE_PATH` | `~/.praxis/cache/internal-token-visibility.json` | `internal-token-leak-gate` — `public` repo-visibility answers only, 24h TTL |
+| `PRAXIS_CROSS_BOUNDARY_VISIBILITY_CACHE_PATH` | `~/.praxis/cache/cross-boundary-visibility.json` | `cross-boundary-preflight` - `gh repo view` visibility answers for `PRAXIS_CROSS_BOUNDARY_OWN_ORGS` targets, 5 min TTL |
 | `PRAXIS_WORKTREE_PRUNE_SNAPSHOT_FILE` | `${TMPDIR}/praxis-worktree-prune-snapshot-<sid>.json` | `worktree-prune-snapshot-gate` |
 | `PRAXIS_MD_READ_HISTORY_FILE` | `${TMPDIR}/praxis-md-read-history-<sid>.json` | `pre-edit-md-escape-advisory` |
 | `PRAXIS_PBGUARD_TEST_*` | unset | `pre-edit-protected-branch-guard` — test-only injection (branch/status/repo-root/ignored/log) |
