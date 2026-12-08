@@ -649,7 +649,7 @@ def _strip_trailing_comment(line: str) -> str:
     return line[:idx]
 
 
-def safe_tokenize(command: str) -> list[str]:
+def safe_tokenize(command: str, strict: bool = False) -> list[str]:
     """Tokenize with shell operators and line breaks split into tokens.
 
     Uses shlex.shlex(punctuation_chars=';|&') so that `git push&&echo` and
@@ -699,6 +699,9 @@ def safe_tokenize(command: str) -> list[str]:
     has its genuine unquoted trailing comment stripped first
     (``_strip_trailing_comment``) — except a comment carrying a ``:ack`` marker,
     which is left intact so the opt-out still tokenizes.
+
+    ``strict=True`` raises the ``ValueError`` instead of dropping the line,
+    for a caller that releases only when it has seen every command.
     """
     # Splice bash line continuations (`\` + newline) into one logical line so
     # the leading line's argv[0] survives the per-line shlex pass below. A
@@ -727,6 +730,8 @@ def safe_tokenize(command: str) -> list[str]:
             lex.commenters = ""  # raw `#` is not a comment here; opt-out marker
             tokens.extend(list(lex))
         except ValueError:
+            if strict:
+                raise
             continue
     return tokens
 
