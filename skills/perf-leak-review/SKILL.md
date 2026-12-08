@@ -224,8 +224,11 @@ whose result must land in the same run cannot use a background
 ended. Run the reviewer as a synchronous one-shot instead:
 
 ```bash
-hermes chat -Q --oneshot --query-file <prompt file> > <out> 2> <err>
+hermes -p default chat -Q --oneshot --query-file <prompt file> > <out> 2> <err>
 ```
+
+Name the profile even for `default`: a caller running inside a named profile
+exports its `HERMES_HOME`, and a bare `hermes chat` keeps that profile.
 
 The prompt file holds the brief's path, `--diff`, `--repo` and the numbered
 required-reading list described under *Merge gate*, written fresh for this
@@ -235,7 +238,7 @@ the reviewer reviewed whichever diff it found. The envelope is the line of
 `<out>` that starts with `{` (other lines may follow it); under `-Q` the
 `session_id:` line is on `<err>`. When the session must stay off a model
 family, pin the reviewer with `--provider <provider> -m <model>`, since the
-profile's default model may be that family (add `-p <profile>` to run it in
+profile's default model may be that family (`-p <profile>` runs it in
 another profile). For several diffs, start
 one one-shot per diff in parallel and wait for every one before reading any
 envelope.
