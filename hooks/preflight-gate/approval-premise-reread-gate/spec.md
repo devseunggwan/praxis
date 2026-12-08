@@ -393,7 +393,9 @@ announce itself in its path), `git push` / `remote` / `config` / `submodule`
 per commit).
 
 The split falls back to the old whole-command answer (ask) wherever it cannot
-see the order of execution:
+see the order of execution, unless every command the shell would run is
+read-only or local (see
+[Loops and substitutions whose every command is local](#loops-and-substitutions-whose-every-command-is-local-issue-1762)):
 
 - a substitution or a heredoc anywhere: the tokenizer blanks heredoc bodies
   and keeps a substitution inside one word, so the command the shell runs
@@ -505,6 +507,73 @@ program (`ssh host '<cmd>'`) have the same shape.
 The message's first question now covers a call with no approval: such a call
 says why it needs none (for example, that it only reads) instead of restating
 an approval that was never given.
+
+## Loops and substitutions whose every command is local (issue #1762)
+
+The fallbacks above ask because order stops meaning anything inside a loop or
+a substitution. Order only matters when a segment reaches beyond this machine.
+So before falling back, the gate reads every command the shell would run, and
+stays quiet when each one is read-only or local. On one install most of what
+this gate still asked about read production in a loop
+(`for r in ...; do aws iam list-role-policies --role-name $r ...; done`,
+`for p in $(kubectl get pods -o name); do kubectl logs $p ...; done`).
+
+The shape is closed. The gate is quiet only when all of these hold:
+
+- **No heredoc and no `/dev/tcp` or `/dev/udp` path.** These keep the old
+  answer: a heredoc body is input to a program whose reading the gate cannot
+  check.
+- **Every substitution can be extracted.** A walker that tracks single and
+  double quotes lifts each active `$( ... )` and backtick span, recursively,
+  up to four levels, and puts one placeholder word in its place. Inside single
+  quotes both are text (a JMESPath `--query` value with backticks runs nothing).
+  The walker refuses an unclosed span, a process substitution (`<(`, `>(`),
+  ANSI-C quoting (`$'...'`, where `\'` is a quote character and a plain scan
+  can read a running substitution as quoted text), and a fifth level.
+- **Every line tokenizes.** The tokenizer drops a line it cannot parse; here
+  that refuses (`safe_tokenize(..., strict=True)`), since the dropped line's
+  command was never seen.
+- **Every segment, in the command and in each substitution body, is one of:**
+  a loop header or keyword (`for NAME in WORDS`, `do`, `done`, after leading
+  keywords), an assignment, `export NAME=value`, a read-only or local segment
+  by the rules above, or `aws <service> <read-op>` where the operation starts
+  with `describe-`, `get-`, `list-`, `search-`, `query-` or `batch-get-` and
+  directly follows the service. The shared classifier admits only `aws sts`;
+  this gate reads the same prefix set for every service, because a read in
+  production is not what it asks about.
+- **No expanded word can change what a segment does.** A loop variable or a
+  substitution's output reaches a command as words, which can carry a flag.
+  An expanded word (`$...` or the placeholder) is allowed only as an argument
+  of a command whose arguments cannot run a program or write elsewhere (`ls`,
+  `cat`, `grep`, `echo`, `printf`, `jq`, `cut`, `wc`, `diff`, `basename`,
+  `uniq`, `cd`, `mkdir`, `touch`, ...; the list is `_EXPANSION_SAFE`), or
+  after the verb of `git`, `gh`, `kubectl`, `aws` or `docker`. Before the
+  verb it could become the verb (`kubectl --context $c get` with
+  `c='x delete'`). `gh api` (`-X DELETE`) and `git grep` (`-O <program>`)
+  refuse an expanded word anywhere; `rg` (`--pre`), `find` (`-exec`), `sort`
+  (`--compress-program`) and `sed` (the `e` command) are not in the list. An
+  expanded command word (`$c delete ...`) refuses.
+
+Anything else keeps the old fallback, which asks. A function definition, a
+`trap`, `eval`, `coproc`, `xargs`, `while read` and a call to a function are
+not read-only or local, so they ask. Any exception in this check refuses
+rather than reaching the fail-open wrapper.
+
+Accepted ceiling, unchanged from `main`: the shared read-only classifier,
+which runs before this gate's own checks, reads `$var` as a literal word and
+drops a line it cannot parse. `for m in -XDELETE; do gh api $m ...; done` on
+its own is therefore quiet on `main` and on this branch; the suite pins these
+shapes with a local first segment so they reach the check above.
+
+Replay over local session history (66,548 distinct Bash commands, not
+committed): main asks 560, this branch asks 527. All 33 that stopped were read
+by hand: `aws` describe, list and batch-get calls (20 of them depend on the
+`aws` read rule), `kubectl get`, `logs` and `auth can-i`, `gh` reads, `git`
+reads and local file reads in loops or substitutions. None writes to
+production. No call moved from quiet to ask. What still asks in these shapes:
+heredocs, internal CLIs run with a production flag, interpreters and scripts,
+`date`, `curl`, a loop that redirects after `done`, and a `git` call after a
+variable assignment (the closed git-local rule above).
 
 ## Operator notes
 
