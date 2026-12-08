@@ -166,7 +166,10 @@ collects the merge answer in its own channel (a host approval provider named by
 `PRAXIS_MERGE_APPROVAL_PROVIDER`, or an unattended run where `clarify` is not
 delivered and questions go to an external decision board) gets the same
 briefing and the same one-PR question through that channel; the field rules
-below still decide whether its answer reads as an approval. Hermes Agent's
+below still decide whether its answer reads as an approval. Registering the
+merge question on such a channel **is** the ask: finish Steps 1-4 (threads and
+the perf-leak record included) before the registration, not after the answer
+arrives. Hermes Agent's
 shapes: [references/hermes.md](references/hermes.md).
 
 **Brief in prose, ask in the tool** — and in that order. The merge gate scores
@@ -225,7 +228,11 @@ rather than branching on an option. Anything short of an approval, an answer
 that adds a condition, or an answer you cannot grade leaves the merge
 unapproved: ask again.
 
-Re-asking later re-runs Step 1. The state moved while you waited.
+Re-asking later re-runs Step 1. The state moved while you waited. A turn that
+returns from a CI wait, or that answers "why is this still waiting?", re-reads
+the head and its checks first; when they are green, finish the anchor, the
+head-bound records, the review probe and the merge ask in that turn instead of
+repeating the earlier pending status.
 
 ### Step 6: On approval, chain the cleanup — never merge by hand
 
