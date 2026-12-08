@@ -208,19 +208,25 @@ reaches a Bash call:
 Skill(skill="praxis:worktree-merge-cleanup")
 ```
 
-That skill owns the merge call itself and everything after it — the
-base-worktree call site, the head-worktree removal that `--delete-branch`
-requires, the squash-ancestry stale-HEAD guard, and the no-`&&`-chain rule.
+That skill owns the merge call itself and everything around it — the
+base-worktree call site, the clean head-worktree removal before the merge, the
+squash-ancestry stale-HEAD guard, and the no-`&&`-chain rule.
 Composing the merge command here from memory skips all four, and each one fails
 quietly enough to look like a clean merge.
 
 Pass `--match-head-commit <sha>` on the merge so a head that moved after the briefing fails the merge instead of landing unreviewed commits; pass the **full 40-character** `headRefOid` your Step 1 probe recorded for the briefing, not one re-read after the approval (when `gh pr view <N> --json headRefOid` now differs, re-brief instead of merging); an abbreviated sha fails with `Could not coerce value … to GitObjectID` before anything merges. Copy the 40 characters from the probe output; never extend a short sha from memory: a composed tail fails with `Head branch was modified`, which reads like a moved head and invites a needless re-brief (re-read `headRefOid` to tell the two apart).
 
-Never remove the head worktree before the merge has passed: a blocked or
-interrupted merge leaves the PR open with no worktree, and in a multi-stage
-pipeline a sibling session (verification, review) may be working in that same
-directory, so removing it breaks their run mid-measurement. Merge without
-`--delete-branch` first, confirm `MERGED`, then clean up.
+Follow that skill's order: record the PR's head branch and 40-character head,
+check that the head worktree is clean and that no other session or process
+still uses it, remove it, merge from the base worktree without
+`--delete-branch`, and delete the branches only after `gh pr view <N> --json
+state` reads `MERGED`. A worktree another session (verification, review) is
+still working in is not removed; coordinate with that session first. If the
+merge is then blocked or interrupted, the PR stays open and its branch still
+exists, so restore the worktree from the recorded values before any further
+work on it: `git fetch origin <branch>`, `git worktree add <path> <branch>`,
+and confirm `git -C <path> rev-parse HEAD` equals the recorded head (when it
+does not, stop and report both shas).
 
 The turn closes on three items, not one: **approval answered · cleanup skill
 loaded · merge executed through it.** If approval does not come, stop — there

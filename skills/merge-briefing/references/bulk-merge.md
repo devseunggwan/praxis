@@ -55,6 +55,6 @@ its head branch with `git merge origin/<base>` (keep both sides' meaning when
 the conflict is comment-only), re-render or re-test, push, and let the
 registered auto-review re-run before that PR's own ask.
 
-Step 6 still applies to each PR: merge from the base worktree without
-`--delete-branch`, confirm `MERGED`, then remove that PR's head worktree, and
-report every PR with its URL.
+Step 6 still applies to each PR: remove that PR's clean head worktree, merge
+from the base worktree without `--delete-branch`, confirm `MERGED`, then delete
+its branches, and report every PR with its URL.
