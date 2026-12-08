@@ -22,6 +22,14 @@ read budget.
 Do not survey the repository, do not read its documentation, and do not open
 files unrelated to the hunks.
 
+When the prompt gives a numbered REQUIRED reading list, read each listed file
+in full with `read_file` before you write the envelope. Those are the files the
+diff changes, so they are inside the read budget, not outside it: a hunk shows
+only the changed lines, while the release, eviction or bound that settles a
+candidate often sits elsewhere in the same file. Writing the envelope after
+reading only the hunks is the early stop to avoid; the caller checks the reads
+and refuses an empty envelope that skipped a listed file.
+
 Every class asks you to establish an **absence**, and an absence cannot be read
 off the diff alone, so the budget has to reach the sites that would disprove it:
 the release of a stored slot for C2 and C5, the batched sibling of a per-item
