@@ -19,7 +19,8 @@
       (`hermes -p <profile> chat -Q --oneshot --query-file <prompt>`) over the
       checkout, which must be clean at the PR head; take the one envelope from
       its stdout; for an empty envelope, confirm from the reviewer profile's
-      state.db that it read the diff and every changed code file; then
+      state.db that it read the diff and every changed code file (test
+      files excluded); then
       `commit`. The record is the one `commit` writes. The checkout also
       serves as `--in` when GitHub refuses the diff as too_large.
 
@@ -51,6 +52,9 @@ _CLASSES = ("C1", "C2", "C3", "C4", "C5", "C6")
 _BRIEF = _SKILL_DIR / "references" / "reviewer-brief.md"
 # Changed files a perf/leak reviewer has nothing to read in
 _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg", ".png", ".jpg", ".gif", ".snap")
+# Test files: the brief's read budget is the hunks' lifecycle sites, and reviewers skip tests
+_TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec"})
+_TEST_NAME = re.compile(r"^(?:test_.+|conftest\.py|.+_(?:test|spec)\.\w+|.+\.(?:test|spec)\.\w+|.+[a-z0-9]Tests?\.\w+)$")
 _SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
 
 
@@ -195,15 +199,20 @@ class _ChangedFile(NamedTuple):
 
 
 def _code_files(diff: str) -> list[_ChangedFile]:
-    """Changed files the reviewer must read in full: not deleted, not binary, not docs or data."""
+    """Changed files the reviewer must read in full: not deleted, not binary, not docs, data or tests."""
     lines = diff.splitlines()
     starts = [n for n, line in enumerate(lines) if line.startswith("diff --git ")]
     files: list[_ChangedFile] = []
     for first, end in zip(starts, [*starts[1:], len(lines)]):
         path = _section_path(lines[first:end])
-        if path and not path.lower().endswith(_NON_CODE):
+        if path and not path.lower().endswith(_NON_CODE) and not _is_test(path):
             files.append(_ChangedFile(path, first + 1, end))
     return files
+
+
+def _is_test(path: str) -> bool:
+    *dirs, name = path.split("/")
+    return any(d.lower() in _TEST_DIRS for d in dirs) or bool(_TEST_NAME.match(name))
 
 
 def _section_path(section: list[str]) -> str | None:

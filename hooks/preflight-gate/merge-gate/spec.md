@@ -130,7 +130,7 @@ a reading, not an execution. `run --pr <URL> --repo <checkout>` does
 `prepare`, a Hermes one-shot reviewer over a checkout clean at the PR head, and
 `commit` in one call, and writes the same record; it refuses an empty envelope
 unless the reviewer session's `state.db` shows it opened the diff and every
-changed code file.
+changed code file (test files excluded).
 
 When GitHub refuses the diff as `too_large` (over 300 files), `--in <checkout>`
 on `prepare` and `commit` builds it locally instead: the checkout's `HEAD` must
