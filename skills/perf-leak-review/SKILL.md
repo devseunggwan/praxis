@@ -198,18 +198,45 @@ trap*), and an inline fallback would silently trade that away.
 ### Step 3: Delegate the review
 
 Read [`references/reviewer-brief.md`](references/reviewer-brief.md) and pass it
-as the prompt, verbatim, followed by the two resolved paths:
+as the prompt, verbatim, followed by the two resolved paths and a numbered
+required-reading list:
 
 ```text
 Agent(
   subagent_type="general-purpose",
   prompt=<the full text of references/reviewer-brief.md>
          + "\n\n--diff <resolved diff path>\n--repo <resolved repo root>\n"
+         + "\nREQUIRED reading (read_file each, full file):\n"
+         + "1. <repo root>/<code file> (diff lines a-b)\n…"
 )
 ```
 
-Under Hermes Agent, the `delegate_task` call of Step 2 is this delegation:
-make no `Agent` call, and take its envelope to the next step.
+The list is the one `record_review.py run` writes (see *Merge gate*): every
+file the diff leaves behind that is not deleted, binary, docs or data, with
+the diff lines that cover it, or `(none: the diff changes no code file)`.
+Give it in the **first** dispatch, as required reading rather than "files to
+open": reviewers given the same paths as soft context searched, or read only
+the diff, and returned empty; on a deletion-heavy diff one told to "focus on
+modified files" opened 4 of 14. When a large non-code hunk (a lock, snapshot
+or generated JSON file) sits before the code in the diff, also give the line
+where the code starts.
+
+Under Hermes Agent, the `delegate_task` call of Step 2 is this delegation,
+with the same prompt: make no `Agent` call, and take its envelope to the next
+step.
+
+Before taking an **empty** envelope to Step 4, check the reviewer's transcript:
+it read the diff to its last line and every listed file, each with a read
+call whose own result succeeded. A search hit only locates a definition, and
+a failed read still appears as a call. When the host leaves no transcript you
+can read and the diff is a PR's, run the review through `record_review.py run`,
+which makes this check itself. If coverage falls short, dispatch again naming the files it
+skipped and the diff line to resume from, and use only that envelope. Ask for
+coverage in prose; never add a key to the envelope for it, since the validator
+rejects any key besides `repo_root` and `findings`. When that dispatch named a
+suspected candidate, check its bound yourself (a cache's maximum size, the
+close or `with` site) before reporting, so the result does not rest on the
+reviewer's word alone.
 
 One delegation per diff. The brief, not this file, is the source of truth for
 what the reviewer is told — the class definitions, the read budget, the tool
