@@ -215,6 +215,93 @@ marker clears every write in the call, not only the one the checklist names,
 so a private-repo write takes the exception alone in its own call. Scoping the
 marker per write would need the hook to verify each target, which it cannot.
 
+#### Own-org private repos (issue #1761)
+
+Opt-in: `PRAXIS_CROSS_BOUNDARY_OWN_ORGS=<owner>[,<owner>…]` (case-insensitive
+owner logins). Unset or blank, the hook makes no `gh` call and every verdict
+and message is what it was before this section existed.
+
+Set, the hook does the check item ① sends the agent to do by hand. It stays
+silent on a call only when all of the following hold, and asks exactly as
+before otherwise:
+
+1. **Every write names its target.** Each write in the call names one
+   github.com repository itself: a single `--repo`/`-R` (any spelling; two or
+   more in one segment ask, since gh writes to the last), or a `gh api` write
+   with a literal `repos/<owner>/<repo>` endpoint. The name is `owner/repo`,
+   `github.com/owner/repo` or its `https://` URL. A repo-less write (resolved
+   from the checkout, from `GH_REPO`, or a `{owner}/{repo}` endpoint) is never
+   cleared: gh and this hook can read the checkout's git config differently
+   (several URLs on one remote, `include.path`, `insteadOf`), and a command can
+   change that config before gh reads it. Also not cleared: an `UNRESOLVED`
+   target, a host-qualified target on another host, a `gh api --hostname` or
+   `GH_HOST` other than github.com, and a write that names a URL as its
+   argument (gh prefers `gh pr comment <URL>` over `--repo`).
+2. **Every owner is listed.** One target of another owner keeps the ask for
+   the whole call, and no lookup is made.
+3. **Every target is confirmed private or internal.** `gh repo view <target>
+   --json visibility,url` must answer `PRIVATE` or `INTERNAL` with a `url` of
+   exactly `https://github.com/<owner>/<repo>`. The `url` check carries the
+   host: a bare `owner/repo` is read from gh's default host (`GH_HOST`, or a
+   single enterprise host in gh's config), and an enterprise answer does not
+   clear a github.com name. A renamed repository answers with its new `url`
+   and asks. A non-zero exit, unreadable JSON, a timeout, or a lookup the
+   shared budget cannot fit asks. At most three distinct targets are looked
+   up per call; more asks.
+4. **The call has a closed shape.** Nothing in it may move a write after the
+   hook named the target, or make a repository public between the lookup and
+   the write. The command is one line with balanced quotes and no comment.
+   Outside single quotes it carries no `$(`, backtick, `<(`, `>(`,
+   `<<` or backslash, nowhere a `$'` or `$"`, and no redirection except to `/dev/null` or
+   `N>&M`. Every segment starts with its command word (no assignment, `env`,
+   `timeout`, `xargs`, path such as `./gh`, `(` or `{` before it) and is one
+   of: a literal `gh` write this hook checks; a read-only `gh` command (`issue`
+   / `pr` / `release` / `repo` / `run` / `workflow` `list` or `view`, `pr
+   checks|diff|status`, `issue status`, `search`, `gh api` GET); `cd <dir>`; a
+   read-only `git` subcommand (`diff`, `fetch`, `grep`, `log`, `ls-remote`,
+   `push`, `rev-list`, `rev-parse`, `show`, `status`) with no global option
+   but `-C`; or a text filter (`cat`, `cut`, `echo`, `egrep`, `fgrep`, `grep`,
+   `head`, `jq`, `tail`, `tr`, `true`, `wc`). Any other `gh` command asks, so
+   a `gh repo edit --visibility public` or `gh api -X PATCH repos/<o>/<r>`
+   before the write cannot flip the repository after the lookup. This is an
+   allow list, not a list of known bypasses: a shape it does not name asks.
+
+Answers are cached per selector and ambient `GH_HOST` for 5 minutes
+(`PRAXIS_CROSS_BOUNDARY_VISIBILITY_CACHE_PATH`, default
+`~/.praxis/cache/cross-boundary-visibility.json`). An entry older than that,
+or dated in the future, is ignored. Failures are not cached. A repository
+made public is therefore cleared for at most 5 minutes after the last lookup;
+the short window is the price of not paying a lookup on every write.
+
+| Command, with `PRAXIS_CROSS_BOUNDARY_OWN_ORGS=own` | Result |
+| -------------------------------------------------- | ------ |
+| `gh pr comment 1 --repo own/private --body-file b.md` | **PASS** (silent) |
+| `gh api repos/own/private/issues/1/comments -F body=@b.md` | **PASS** |
+| `cd w && gh pr create --repo own/private … 2>&1 \| tail -1` | **PASS** |
+| `gh pr comment 1 --body-file b.md` in a checkout of `own/private` | **ASK** (repo-less) |
+| `gh pr comment 1 --repo own/public …` | **ASK** |
+| `gh pr comment 1 --repo other/x …` | **ASK**, no lookup |
+| `gh issue create --repo own/private --repo own/public …` | **ASK** (two `--repo`) |
+| `gh pr comment 1 --repo own/private …; gh pr comment 2 --repo own/public …` | **ASK**, names `own/public` |
+| `gh repo edit own/private --visibility public && gh pr comment 1 --repo own/private …` | **ASK** (shape) |
+| `gh pr comment 1 --repo own/private --body "$(cat b.md)"` | **ASK** (shape) |
+| `python3 x.py && gh pr comment 1 --repo own/private …` | **ASK** (shape) |
+| lookup fails or times out | **ASK** |
+
+Why the release can stay this narrow and still be worth having: in a local
+sample of 37 recorded asks, 33 targeted repositories of the user's own org,
+and the agent's usual next step was the visibility probe plus the ack.
+
+What it does not change. The heredoc hard block is untouched. The opt-out
+marker still clears every write without a lookup. Ownership is still not an
+exemption on its own: an own-org public repository asks, as #993 requires.
+When the check does not clear a call, the ask carries one extra line,
+`Own-org check (PRAXIS_CROSS_BOUNDARY_OWN_ORGS): not cleared, <why>.`, so the
+reader knows the hook looked and why it still asks. Set, the hook also reads
+every segment instead of stopping at the first write, so a heredoc in a later
+`gh pr/issue create` segment is now blocked where the first write's ask used
+to end the scan.
+
 #### IMPLICIT_REPO_WRITE — ask (permissionDecision: "ask")
 
 Same subcommand set as `CROSS_REPO_WRITE`, no `--repo`/`-R` flag. The target
@@ -283,7 +370,10 @@ shapes the sibling `pre-gh-pr-create-dedup-gate` accepts (widened to GitHub
 Enterprise hosts). No `gh api`, no `gh repo view`, no `gh repo set-default
 --view`, no network call of any kind — the hook's manifest timeout is 5
 seconds for the whole process, and shelling out to `gh` from the hook that
-gates `gh` invites recursion besides.
+gates `gh` invites recursion besides. The opt-in own-org check (*Own-org
+private repos* above) runs `gh repo view` only on targets the command names
+itself, never on a name this resolution produced, and only when
+`PRAXIS_CROSS_BOUNDARY_OWN_ORGS` is set.
 
 One exec, and one per *command*, not per segment: the read is memoized by
 directory, so `gh issue create … && gh issue create …` still spawns `git`
@@ -532,9 +622,24 @@ placement guidance.
 
 ```bash
 bash tests/hooks/preflight-gate/test_cross_boundary_preflight.sh
+pytest tests/hooks/preflight-gate/test_cross_boundary_own_org.py
 ```
 
-Covers 85 cases: heredoc block paths (originals + F2 regression), cross-repo
+The Python file covers *Own-org private repos* (issue #1761) with a stub
+`gh` on `PATH` that logs every call: unset and blank lists (no call), owner
+case and spacing, PRIVATE / INTERNAL pass, PUBLIC / unknown value / failure /
+unreadable JSON / timeout / foreign or enterprise `url` ask, every `--repo`
+form, two `--repo` flags in one segment, enterprise hosts, a positional URL,
+several targets (all private, one public, more than three), the heredoc
+block, the ack marker, `gh api` literal, placeholder, `--hostname` and dynamic
+endpoints, repo-less writes, which always ask (private checkout, two URLs on
+`origin`, an included `upstream`, enterprise remote, remote rewrite before the
+write, `UNRESOLVED`, ambient `GH_REPO`), allowed and rejected call shapes
+(including an unchecked `gh` write or a `$'…'` quote before the write), the
+cache (hit, expired, future-dated, keyed on `GH_HOST`), and an exception
+inside the decision, which must ask.
+
+The shell suite covers 85 cases: heredoc block paths (originals + F2 regression), cross-repo
 ask paths (shorthand flags, chained commands, equals forms, F1 regression,
 own-org targets per #993), repo-less ask paths (all eight `GH_WRITE_SUBCOMMANDS`
 pairs, path-prefixed binary, chained command, `cd <checkout> && gh …` per

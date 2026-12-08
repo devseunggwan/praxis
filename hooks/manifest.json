@@ -187,8 +187,12 @@
       "timeout": 5,
       "review_by": "2027-03-07",
       "mode": {
+        "state_paths": [
+          "PRAXIS_CROSS_BOUNDARY_VISIBILITY_CACHE_PATH"
+        ],
         "external_commands": [
-          "git -C <cwd> config --local --get-regexp <remote url / gh-resolved>"
+          "git -C <cwd> config --local --get-regexp <remote url / gh-resolved>",
+          "gh repo view <owner>/<repo> --json visibility,url"
         ]
       }
     },
