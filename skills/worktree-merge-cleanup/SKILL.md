@@ -132,14 +132,23 @@ fatal: 'main' is already used by worktree at /Users/.../<main-worktree>
      straight to the clean-check + `--force`. If a deinit already ran, restore
      the entry from the main checkout with `git submodule init <path>` and
      confirm with `git config --get submodule.<name>.url`.
-     When the dispatch or user forbids `--force` ("remove without `--force`,
-     stop if refused"), the refusal is the stop point: run the clean-check,
-     report the worktree path, the branch it holds and its `!!` list, and touch
-     nothing else — a `deinit` there is the same shared-config damage, not a
-     softer alternative.
-     Moving the directory aside and running `git worktree prune` is not a
-     workaround either: it skips the clean-check `--force` relies on and runs a
-     repository-wide prune; the clean-check + `--force` is the only path.
+     When the dispatch or user forbids `--force` and says to stop on refusal
+     ("remove without `--force`, stop if refused"), the refusal is the stop
+     point: run the clean-check, report the worktree path, the branch it holds
+     and its `!!` list, name the no-`--force` path below as the next option
+     when the repository documents one, and touch nothing else — a `deinit`
+     there is the same shared-config damage, not a softer alternative. When
+     the instruction only forbids `--force` (it does not say to stop), check
+     whether the repository's own docs or skills describe a no-`--force`
+     removal path for its submodule (for example, after the same
+     clean-check, moving only the worktree's `modules/` git directory and the
+     submodule's gitlink `.git` file aside, then a plain `git worktree
+     remove`, which leaves the shared `submodule.<name>.url` in place); when
+     they do, follow it instead of stopping.
+     Moving the whole directory aside and running `git worktree prune` is not a
+     workaround: it skips the clean-check `--force` relies on and runs a
+     repository-wide prune. Without a documented no-`--force` path, the
+     clean-check + `--force` is the only path.
    - A lone `M <submodule path>` line (with a leading space) in the clean-check is often only the
      submodule checkout lagging the pointer a base merge recorded, not your
      edit. Confirm the submodule itself is clean
