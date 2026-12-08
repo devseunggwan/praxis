@@ -203,7 +203,15 @@ audit deletes nothing, and the scope question comes at the end anyway.
   live symbol through the same grep as a positive control, and check log
   strings that merely mention the name (they are hits, not callers). Also check
   the build's entry list and any path-string loaders (`'./src/…/x.ts'` maps)
-  before calling a module orphaned. Report these as "delete test + code", not
+  before calling a module orphaned. Python modules can be loaded by a dotted
+  name in a string (`importlib.import_module(f"pkg.{m}")` over a tuple of
+  names a job definition passes, `python -m pkg.mod` in a manifest or a CI
+  step), which no symbol grep finds, so grep the bare module name in non-test
+  files too and open each hit: it is a live entrypoint only when it actually
+  reaches this module (an import of this package path, a name in a list a
+  loader iterates, a `-m` target). A same-named module elsewhere (`import
+  utils` of another package) or a comment is not, and must not hide an
+  orphan. Report these as "delete test + code", not
   as a test-only drop — removing just the test leaves untested dead code.
   After deleting such a module, re-run the grep for every type and helper it
   imported from its own package (models, parsers): one whose only remaining
