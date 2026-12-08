@@ -299,6 +299,25 @@ The report — the validated envelope and the candidate list above — is the
 whole output. This skill runs nothing and hands off to nothing; whether a
 candidate gets proven by execution is the reader's decision.
 
+When you act on the candidates (refute them, list them under Open items, or
+change code), keep these in mind:
+
+- Before changing code to clear a candidate, find why the container is shaped
+  that way: who reads it, and on which path it is written. Shrinking a per-key
+  map to "last key only" to silence a low-confidence C3 broke a reader that
+  ran when a cache served the value without re-running the writer. A map
+  bounded by what one user can open is usually a candidate to keep and explain
+  under Open items, not to rewrite.
+- When a later head is reviewed, the prompt names files, never verdicts on the
+  earlier candidates; a reviewer told how to judge one is no longer
+  independent.
+- When published evidence quotes the envelope, replace its `repo_root` value
+  with a placeholder such as `<worktree>` and say so: it is an absolute local
+  path.
+- Size a C1 candidate with the loop's real upper bound (a count from the live
+  store) and the cost of one call, so the reader can judge it without
+  re-deriving it.
+
 ## Error Handling
 
 | Error                                                                              | Recovery                                                                                                                                                                                               |
@@ -326,6 +345,10 @@ candidate gets proven by execution is the reader's decision.
   the PR verification anchor.
 - **Six classes only.** Algorithmic complexity, concurrency, and security are
   out of scope by construction.
+- **A diff of model-read text gets 0 by construction.** Skill files, rules,
+  prompts and agent docs have no loops or handles, so `0 candidates` there
+  says nothing. Their cost is context growth, which no class covers. Never
+  report that 0 as "clean" or as "docs only, no impact".
 - **The diff bounds what is read.** A leak in unchanged code the diff calls
   into (a loader that re-executes modules on every call, say) is not reported.
   When the user asked for a leak check rather than a diff review, pair this
