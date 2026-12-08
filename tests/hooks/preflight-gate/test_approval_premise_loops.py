@@ -108,6 +108,11 @@ STILL_ASKS = {
     "eval in a loop": "for c in 'kubectl delete pod p -n prod-a'; do eval \"$c\"; done",
     "function defined and called in a loop": (
         "f() { kubectl delete pod p -n prod-a; }; for i in 1; do f; done"),
+    "function named like a local command": (
+        "mkdir () { kubectl delete pod p; }; for i in 1; do mkdir prod-x; done"),
+    "function keyword named like a local command": (
+        "function ls { kubectl delete pod p; }; ls $(echo prod-x)"),
+    "select body": "select x in prod-a; do kubectl delete pod $x; done",
     "trap running a write": "trap 'kubectl delete pod p -n prod-a' EXIT; for i in 1; do ls; done",
     "while-read loop deleting": (
         "kubectl get pods -n prod-a -o name | while read p; do kubectl delete $p -n prod-a; done"),

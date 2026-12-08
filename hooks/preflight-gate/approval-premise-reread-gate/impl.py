@@ -288,11 +288,19 @@ def _git_reconfigured(segments: list[list[str]]) -> bool:
                and not _git_is_local(strip_prefix(seg)) for seg in segments)
 
 
-def _reorders(segments: list[list[str]]) -> bool:
+def _reorders(segments: list[list[str]],
+              keywords: frozenset[str] = _REORDERING) -> bool:
     # `f ( ) {` reaches the tokenizer as separate `(` and `)` tokens.
-    return any(tok in _REORDERING or _FUNCTION_DEF_RE.fullmatch(tok)
+    return any(tok in keywords or _FUNCTION_DEF_RE.fullmatch(tok)
                or (tok == "(" and seg[i + 1:i + 2] == [")"])
                for seg in segments for i, tok in enumerate(seg))
+
+
+# What still refuses when every command is local: a function body sits in its
+# definition's arguments (`mkdir () { kubectl delete ...; }` reads as a
+# `mkdir`), and a trap, coprocess or `select` body runs out of line. A loop's
+# body is ordinary segments, read like any other.
+_DEFINES_CODE = _REORDERING - {"for", "while", "until", "do"}
 
 
 def _segment_is_local(argv: list[str], git_reconfigured: bool = False) -> bool:
@@ -655,7 +663,7 @@ def _walk_every_command(command: str) -> bool:
         except ValueError:
             return False  # a line the tokenizer cannot read hides its command
         segments.extend(seg for seg, _pipe in _segments_with_pipes(tokens))
-    if not segments:
+    if not segments or _reorders(segments, _DEFINES_CODE):
         return False
     git_reconfigured = _git_reconfigured(segments)
     return all(

@@ -554,10 +554,13 @@ The shape is closed. The gate is quiet only when all of these hold:
   (`--compress-program`) and `sed` (the `e` command) are not in the list. An
   expanded command word (`$c delete ...`) refuses.
 
-Anything else keeps the old fallback, which asks. A function definition, a
-`trap`, `eval`, `coproc`, `xargs`, `while read` and a call to a function are
-not read-only or local, so they ask. Any exception in this check refuses
-rather than reaching the fail-open wrapper.
+Anything else keeps the old fallback, which asks. A function definition
+(`f()`, `f ( )`, `function f`), `trap`, `coproc` and `select` refuse wherever
+they appear: a function body sits in its definition's arguments, so
+`mkdir () { kubectl delete ...; }` would otherwise read as a `mkdir`. `eval`,
+`xargs`, `while read` and a call to a function are not read-only or local, so
+they ask too. Any exception in this check refuses rather than reaching the
+fail-open wrapper.
 
 Accepted ceiling, unchanged from `main`: the shared read-only classifier,
 which runs before this gate's own checks, reads `$var` as a literal word and
