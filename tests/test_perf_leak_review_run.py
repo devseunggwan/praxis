@@ -95,11 +95,11 @@ def env(tmp_path):
         "PRAXIS_HOME": str(tmp_path / "praxis"),
         "PRAXIS_FIRE_TELEMETRY_DISABLE": "1",
         "PRAXIS_MERGE_PERF_LEAK_REVIEW": "1",
-        # the caller runs inside another profile; the reviewer profile is its sibling
+        # the caller runs inside a named profile; the reviewer runs in the default one
         "HERMES_HOME": str(hermes_root / "profiles" / "implementer"),
     })
     return {"env": base, "state": state, "repo": repo, "head": head, "tmp": tmp_path,
-            "db": hermes_root / "profiles" / "reviewer" / "state.db"}
+            "db": hermes_root / "state.db", "hermes_root": hermes_root}
 
 
 def _reviewer_says(env, envelope_text: str, rc: int = 0) -> None:
@@ -112,7 +112,7 @@ _OK = json.dumps({"content": "1|x", "total_lines": 1})
 
 
 def _db(env) -> sqlite3.Connection:
-    """The reviewer profile's state.db with the columns and tables the read check queries."""
+    """The reviewer's state.db with the columns and tables the read check queries."""
     env["db"].parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(env["db"])
     con.execute("create table if not exists sessions (id text primary key, parent_session_id text)")
@@ -388,6 +388,26 @@ def test_empty_envelope_from_a_reviewer_that_read_everything_is_recorded(env):
     assert result.returncode == 0, result.stderr
     assert "0 candidate(s)" in result.stdout
     assert _gate(env) == 0
+    argv = (env["state"] / "hermes_argv").read_text().split("\n")
+    assert argv[:3] == ["-p", "default", "chat"]
+
+
+def test_named_profile_reads_that_profiles_state_db(env):
+    env["db"] = env["hermes_root"] / "profiles" / "reviewer" / "state.db"
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env), str(env["repo"] / "x.py"))
+    result = _run(env, "--profile", "reviewer")
+    assert result.returncode == 0, result.stderr
+    assert (env["state"] / "hermes_argv").read_text().split("\n")[:2] == ["-p", "reviewer"]
+    assert _gate(env) == 0
+
+
+def test_named_profile_does_not_read_the_default_state_db(env):
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env), str(env["repo"] / "x.py"))  # stored in the default db only
+    result = _run(env, "--profile", "reviewer")
+    assert result.returncode == 1
+    assert str(env["hermes_root"] / "profiles" / "reviewer" / "state.db") in result.stderr
 
 
 def test_read_file_arguments_stored_as_an_object_still_count(env):

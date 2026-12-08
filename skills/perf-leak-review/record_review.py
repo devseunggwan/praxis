@@ -18,7 +18,7 @@
       `prepare`, then run the reviewer as a Hermes one-shot session
       (`hermes -p <profile> chat -Q --oneshot --query-file <prompt>`) over the
       checkout, which must be clean at the PR head; take the one envelope from
-      its stdout; for an empty envelope, confirm from the reviewer profile's
+      its stdout; for an empty envelope, confirm from that profile's
       state.db that it read the diff and every changed code file (test
       files excluded); then
       `commit`. The record is the one `commit` writes. The checkout also
@@ -416,7 +416,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--pr", required=True)
     p_run.add_argument("--repo", required=True,
                        help="clean checkout at the PR head; the reviewer reads it, and it serves as --in")
-    p_run.add_argument("--profile", default="reviewer", help="Hermes profile the one-shot reviewer runs in")
+    p_run.add_argument("--profile", default="default", help="Hermes profile the one-shot reviewer runs in")
     p_run.add_argument("--timeout", type=int, default=1800, help="seconds to wait for the reviewer")
     args = parser.parse_args(argv)
     if parse_pr_url(args.pr) is None:
