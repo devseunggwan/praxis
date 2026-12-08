@@ -145,7 +145,9 @@ Six parts, in this order:
 2. **What was verified**: real output with the command, and the deepest real
    surface each claim reached on the current head
 3. **What was NOT verified**: skipped, deferred, blocked, CI-pending
-4. **Risk / blast radius**: who breaks if this is wrong
+4. **Risk / blast radius**: who breaks if this is wrong, including the deploy
+   the merge itself sets off (base-branch `on: push` workflows, GitOps sync);
+   how to trace it: [references/briefing.md](references/briefing.md)
 5. **Open items**: every finding Step 2 left open, and the gaps from Step 3
 6. **Explicit ask**: `Approve merge?` on its own line, in the text
 
