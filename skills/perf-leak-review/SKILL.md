@@ -195,6 +195,27 @@ here`. Do not review the diff inline instead: the session that wrote the diff is
 the one context that cannot read it independently (CLAUDE.md, *the author-exempt
 trap*), and an inline fallback would silently trade that away.
 
+Outside the merge gate (a diff with no PR to record), a headless Hermes run
+whose result must land in the same run cannot use a background
+`delegate_task`: its result arrives as a later message, after the run has
+ended. Run the reviewer as a synchronous one-shot instead:
+
+```bash
+hermes -p reviewer chat -Q --oneshot --query-file <prompt file> > <out> 2> <err>
+```
+
+The prompt file holds the brief's path, `--diff`, `--repo` and the numbered
+required-reading list described under *Merge gate*, written fresh for this
+diff from the paths it uses now. Never make it by editing an older prompt: replacing a short
+sha before the full one turned a diff path into one that did not exist, and
+the reviewer reviewed whichever diff it found. The envelope is the line of
+`<out>` that starts with `{` (other lines may follow it); under `-Q` the
+`session_id:` line is on `<err>`. When the session must stay off a model
+family, pin the reviewer with `--provider <provider> -m <model>`, since the
+reviewer profile's default model may be that family. For several diffs, start
+one one-shot per diff in parallel and wait for every one before reading any
+envelope.
+
 ### Step 3: Delegate the review
 
 Read [`references/reviewer-brief.md`](references/reviewer-brief.md) and pass it
