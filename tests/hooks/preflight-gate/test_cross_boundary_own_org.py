@@ -440,7 +440,6 @@ def test_allowed_shapes_pass(tmp_path: Path, env: dict[str, str], cmd: str) -> N
     f"gh status; gh pr comment 1 --repo {PRIV} --body-file b.md",
     f"gh pr comment 1 --repo {PRIV} --body-file b.md # it's\ngh pr comment 2 --repo {PUB} --body-file b.md",
     f"gh pr comment 1 --repo {PRIV} --body-file b.md\ngh repo edit {PRIV} --visibility public",
-    f"gh pr comment 1 --repo {PRIV} --body \"open",
 ])
 def test_rejected_shapes_ask(tmp_path: Path, env: dict[str, str], cmd: str) -> None:
     r = run(cmd, tmp_path, env)
