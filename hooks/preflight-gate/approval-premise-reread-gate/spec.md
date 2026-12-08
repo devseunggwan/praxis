@@ -532,7 +532,9 @@ The shape is closed. The gate is quiet only when all of these hold:
   substitution read).
   The walker refuses an unclosed span, a process substitution (`<(`, `>(`),
   ANSI-C quoting (`$'...'`, where `\'` is a quote character and a plain scan
-  can read a running substitution as quoted text), and a fifth level.
+  can read a running substitution as quoted text), a backslash inside a
+  backtick body (bash removes it before `$`, so `` `echo \$(cmd)` `` runs
+  `cmd`), and a fifth level.
 - **Every line tokenizes.** The tokenizer drops a line it cannot parse; here
   that refuses (`safe_tokenize(..., strict=True)`), since the dropped line's
   command was never seen.
@@ -565,7 +567,10 @@ The shape is closed. The gate is quiet only when all of these hold:
   `AWS_REGION`, `AWS_DEFAULT_REGION`, `KUBECONFIG`, which choose where a read
   goes as `--profile` and `--kubeconfig` already do. `PATH`,
   `GIT_EXTERNAL_DIFF`, a pager, `BASH_ENV` or `LD_PRELOAD` can make a
-  read-only command run a program, so setting them refuses.
+  read-only command run a program, so setting them refuses. A wrapper word
+  that `strip_prefix` peels (`env`, `sudo`, `nice`, ...) must be literal and
+  must not be `-S` / `--split-string`, since `env -S "<text>"` runs that
+  text as the command.
 
 Anything else keeps the old fallback, which asks. A function definition
 (`f()`, `f ( )`, `function f`), `case`, `trap`, `coproc` and `select` refuse
@@ -578,8 +583,9 @@ reaching the fail-open wrapper.
 
 Accepted ceilings, unchanged from `main`: the shared read-only classifier,
 which runs before this gate's own checks, reads `$var` as a literal word,
-drops a line it cannot parse, and peels prefix assignments
-(`GIT_PAGER=<program> git log`). Such a command with nothing else in it is
+drops a line it cannot parse, and peels prefix assignments and wrapper
+options (`GIT_PAGER=<program> git log`, `env -S '<command>' ls`). Such a
+command with nothing else in it is
 quiet on `main` and on this branch; the suite pins these shapes with a local
 first segment so they reach the check above. A redirect into a file counts
 as local here as in the split above, so a loop writing `> /mnt/<share>/f`

@@ -68,6 +68,7 @@ QUIET = {
         "export KUBECONFIG=$TMPDIR/kc-prod-a.yaml; kubectl -n jobs get pods --no-headers | wc -l"),
     "single-quoted substitution is text": "echo '$(kubectl --context prod-x delete pod p)'",
     "comment with an apostrophe inside a substitution": "echo $(ls prod-dir # it's local\n)",
+    "plain wrapper in a loop": "mkdir -p out; for x in prod-x; do env -i ls $x; done",
 }
 
 STILL_ASKS = {
@@ -161,6 +162,15 @@ STILL_ASKS = {
     "loop variable named PATH": "mkdir -p out; for PATH in /tmp/prod-tools; do ls; done",
     "prefix assignment of a pager in a loop": (
         "mkdir -p out; for f in a; do GIT_PAGER='kubectl delete pod prod-api' git log -p $f; done"),
+    # Review round 2.
+    "parenthesis in a comment inside a quoted substitution": (
+        "echo \"$(echo # )\nkubectl --context prod-x delete pod x\n)\""),
+    "escaped substitution inside a backtick body": (
+        "echo `echo \\$(kubectl --context prod-x delete pod x)`"),
+    "escaped substitution inside a quoted backtick body": (
+        "echo \"`echo \\$(kubectl --context prod-x delete pod x)`\""),
+    "env split-string from a loop variable": (
+        "mkdir -p out\nfor x in 'kubectl --context prod-x delete pod'; do\n    env -S \"$x\" ls\ndone"),
 }
 
 

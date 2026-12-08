@@ -589,6 +589,8 @@ def _split_substitutions(text: str) -> tuple[str, list[str]] | None:
                    else _closing_backtick(text, start))
             if end is None:
                 return None
+            if ch == "`" and "\\" in text[start:end]:
+                return None  # bash removes `\` before `$`, `` ` `` or `\` in a backtick body
             spans.append(text[start:end])
             out.append(_SUBST_WORD)
             i = end + 1
@@ -654,9 +656,14 @@ _SCRIPT_VAR_RE = re.compile(r"[a-z_][a-z0-9_]*|[A-Z]")
 def _sets_only_inert_names(argv: list[str]) -> bool:
     """Every name the segment assigns -- a `for` variable, a prefix or bare
     assignment, an `export` argument -- is a script variable or a target
-    selector."""
+    selector, and no peeled wrapper word can carry a command: `strip_prefix`
+    drops `env -S "<command>"`, which env then runs."""
     rest = strip_prefix(argv)
     peeled = argv[:len(argv) - len(rest)]
+    wrapper_words = [tok for tok in peeled if not _ASSIGNMENT_RE.match(tok)]
+    if any(_is_expanded(tok) or tok.startswith(("-S", "--split-string"))
+           for tok in wrapper_words):
+        return False
     names = [tok.split("=", 1)[0].rstrip("+") for tok in peeled if _ASSIGNMENT_RE.match(tok)]
     if "for" in peeled:
         names.append(rest[0] if rest else "")
