@@ -77,6 +77,35 @@ decides, so it cannot fire later against restored rows. Ask it for a per-scenari
 (PASS(live)/FAIL/BLOCKED, evidence line, head sha) so the anchor rows come
 straight from it.
 
+**When the base keeps moving while the PR waits for a re-approval** (a
+review-dismissing gate voids the approval on every push, so each base merge
+restarts the wait), treat each round as the same short loop instead of a
+fresh revival:
+
+1. Merge the base, regenerate generated files, commit, push.
+2. Pick the head-bound records to redo from a PR-diff comparison: diff
+   `merge-base(base, head)..head` for the old and the new head, excluding
+   generated files and dropping `index`/`@@` lines, then `cmp` the two.
+   Equal means only the head-bound records (the build/synth comparison, the
+   recorded test run, the perf-leak record) are redone; any difference (a
+   conflict touched PR code) also re-runs the full test suite, lint and
+   typecheck on the new head. The comparison ignores base-side changes to
+   dependencies and generated files, so it never carries a live row: re-measure
+   every `PASS(live)` anchor row on the merged head on every base merge, or
+   mark it stale in the anchor (*Re-run the PR's live proof on the merged
+   head* in [SKILL.md](../SKILL.md)). CI does not replace that measurement.
+3. Revise the anchor in place (new head, record ids, a History line naming
+   what was and was not re-measured), post the one-line notice with one
+   mention of the reviewer, and wait for CI.
+
+Keep the evidence scripts and any base-comparison worktree outside a scratch
+directory that is pruned automatically: the PR can wait days, and every round
+needs them again. If they were pruned anyway, rebuild them from the commands
+quoted in the live anchor, not from memory. From the second round on, say in
+the report how many times base movement has voided the approval, so whoever
+owns the review can decide whether to approve faster or freeze the
+conflicting path.
+
 When the user's writing rules ban the em dash, the anchor needs none: the
 anchor gate reads ``### Verification - `<sha>` (rev N)`` and an `Evidence N -` prefix
 with a hyphen as well as with `—` (`anchor-comment-gate/impl.py`, the
