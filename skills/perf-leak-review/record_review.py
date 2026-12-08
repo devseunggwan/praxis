@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Record a perf-leak-review run against one PR head, for the merge gate (issue #1667).
 
-  record_review.py prepare --pr <PR URL>
+  record_review.py prepare --pr <PR URL> [--in <checkout>]
       Fetch the PR's head sha and diff (`gh pr diff`), write the diff under the
       praxis state dir, and print its path. Review that diff with the skill.
+      When GitHub refuses the diff as too_large, `--in` names a checkout at the
+      PR head and the diff is built there instead: `<base>` is fetched from
+      the PR's base repository and diffed as `<base tip>...<head>`.
 
-  record_review.py commit --pr <PR URL> --envelope <file>
+  record_review.py commit --pr <PR URL> --envelope <file> [--in <checkout>]
       Re-read the head and the diff and refuse if either moved since
       `prepare`; validate the envelope with validate_findings.py; write the
       record the merge-gate `perfleak` check looks up; print one
@@ -17,7 +20,8 @@
       checkout, which must be clean at the PR head; take the one envelope from
       its stdout; for an empty envelope, confirm from the reviewer profile's
       state.db that it read the diff and every changed code file; then
-      `commit`. The record is the one `commit` writes.
+      `commit`. The record is the one `commit` writes. The checkout also
+      serves as `--in` when GitHub refuses the diff as too_large.
 
 The record says the review ran on this head. Its findings are candidates and
 the gate never reads them as a verdict.
@@ -61,10 +65,51 @@ def _gh(args: list[str]) -> str:
     return result.stdout
 
 
-def _live(pr: str) -> tuple[str, str, str]:
+def _git(checkout: str, args: list[str]) -> str:
+    # A fetch that needs credentials fails instead of waiting on a prompt no one answers
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    result = subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=False, env=env)
+    if result.returncode != 0:
+        raise RecordError(f"git {' '.join(args[:2])} failed in {checkout}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def _local_diff(checkout: str, url: str, base: str, head: str) -> str:
+    """The PR diff from a local checkout at `head`: the merge-base diff `gh pr diff` returns.
+
+    The files and every added and removed line match GitHub's; blob abbreviations
+    in `index` lines and hunk-header context may differ, and both steps build the
+    diff the same way, so `commit` still compares like with like.
+
+    The base is fetched from the PR's own base repository, not the checkout's
+    `origin`: in a fork clone `origin/<base>` is the fork's branch, and a
+    single-branch clone may not track `<base>` at all.
+    """
+    if _git(checkout, ["rev-parse", "HEAD"]).strip() != head:
+        raise RecordError(f"{checkout} is not checked out at the PR head {head[:7]}")
+    host, owner, repo, _ = parse_pr_url(url) or ("", "", "", "")
+    clone_url = _gh(["api", "--hostname", host, f"repos/{owner}/{repo}", "--jq", ".clone_url"]).strip()
+    _git(checkout, ["fetch", "-q", "--no-tags", clone_url, f"refs/heads/{base}"])
+    base_sha = _git(checkout, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"]).strip()
+    # Fixed format whatever the user's git config says: `_code_files` and
+    # `_header_path` parse plain `diff --git a/<p> b/<p>` headers.
+    return _git(checkout, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+                           "--src-prefix=a/", "--dst-prefix=b/", f"{base_sha}...{head}"])
+
+
+def _live(pr: str, checkout: str | None = None) -> tuple[str, str, str]:
     """(canonical url, head sha, diff) of the PR as GitHub has it now."""
-    url, head = _gh(["pr", "view", pr, "--json", "url,headRefOid", "-q", '.url + " " + .headRefOid']).split()
-    diff = _gh(["pr", "diff", pr])
+    url, head, base = _gh(["pr", "view", pr, "--json", "url,headRefOid,baseRefName",
+                           "-q", '.url + " " + .headRefOid + " " + .baseRefName']).split()
+    try:
+        diff = _gh(["pr", "diff", pr])
+    except RecordError as exc:
+        # GitHub refuses diffs over its size cap; a checkout at the same head gives the same diff
+        if "too_large" not in str(exc):
+            raise
+        if checkout is None:
+            raise RecordError(f"{exc}; pass --in <checkout at the PR head> to diff it locally") from exc
+        diff = _local_diff(checkout, url, base, head)
     if not diff.strip():
         raise RecordError(f"{url} has an empty diff; there is nothing to review")
     return url, head, diff
@@ -92,9 +137,9 @@ def _publish(path: str, text: str) -> None:
             os.unlink(tmp)
 
 
-def _prepare(pr: str) -> tuple[str, str, str, str]:
+def _prepare(pr: str, checkout: str | None = None) -> tuple[str, str, str, str]:
     """(canonical url, head, diff path, diff) after writing the diff and its pending marker."""
-    url, head, diff = _live(pr)
+    url, head, diff = _live(pr, checkout)
     _, diff_path, pending_path = _paths(url, head)
     os.makedirs(record_dir(), exist_ok=True)
     _publish(diff_path, diff)
@@ -102,8 +147,8 @@ def _prepare(pr: str) -> tuple[str, str, str, str]:
     return url, head, diff_path, diff
 
 
-def prepare(pr: str) -> str:
-    _, head, diff_path, _ = _prepare(pr)
+def prepare(pr: str, checkout: str | None = None) -> str:
+    _, head, diff_path, _ = _prepare(pr, checkout)
     return f"head {head}\ndiff {diff_path}\n"
 
 
@@ -125,8 +170,8 @@ def _row(head: str, envelope: dict) -> str:
             f"candidates {where}, read-only reviewer, not verified by execution | PASS(mock) |")
 
 
-def commit(pr: str, envelope_path: str, reviewed_head: str | None = None) -> str:
-    url, head, diff = _live(pr)
+def commit(pr: str, envelope_path: str, reviewed_head: str | None = None, checkout: str | None = None) -> str:
+    url, head, diff = _live(pr, checkout)
     if reviewed_head is not None and head != reviewed_head:
         raise RecordError(f"{url} moved from {reviewed_head[:7]} to {head[:7]} during the review; run again")
     record, _, pending_path = _paths(url, head)
@@ -205,13 +250,6 @@ def _require_clean_head(repo: str, head: str) -> None:
         raise RecordError(f"{repo} is not checked out at the PR head {head[:7]}")
     if _git(repo, ["status", "--porcelain", "--untracked-files=no"]).strip():
         raise RecordError(f"{repo} has uncommitted changes; the reviewer would read them instead of the PR head")
-
-
-def _git(repo: str, args: list[str]) -> str:
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise RecordError(f"git {' '.join(args[:2])} failed in {repo}: {result.stderr.strip()}")
-    return result.stdout
 
 
 def _prompt(diff_path: str, diff: str, repo: str, files: list[_ChangedFile]) -> str:
@@ -339,7 +377,7 @@ def _require_coverage(session_log: str, profile: str, required: list[str], out_p
 
 def run(pr: str, repo: str, profile: str, timeout: int) -> str:
     repo = os.path.realpath(repo)
-    url, head, diff_path, diff = _prepare(pr)
+    url, head, diff_path, diff = _prepare(pr, repo)
     _require_clean_head(repo, head)
     files = _code_files(diff)
     stem = diff_path[: -len(".diff")]
@@ -352,7 +390,7 @@ def run(pr: str, repo: str, profile: str, timeout: int) -> str:
         _require_coverage(out + "\n" + err, profile, [diff_path, *(os.path.join(repo, f.path) for f in files)],
                           out_path)
     _publish(envelope_path, json.dumps(envelope))
-    return commit(url, envelope_path, reviewed_head=head)
+    return commit(url, envelope_path, reviewed_head=head, checkout=repo)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -360,12 +398,15 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="step", required=True)
     p_prepare = sub.add_parser("prepare")
     p_prepare.add_argument("--pr", required=True)
+    p_prepare.add_argument("--in", dest="checkout", help="checkout at the PR head; used only when GitHub refuses the diff as too_large")
     p_commit = sub.add_parser("commit")
     p_commit.add_argument("--pr", required=True)
     p_commit.add_argument("--envelope", required=True)
+    p_commit.add_argument("--in", dest="checkout", help="same checkout as prepare --in")
     p_run = sub.add_parser("run")
     p_run.add_argument("--pr", required=True)
-    p_run.add_argument("--repo", required=True, help="clean checkout at the PR head; the reviewer reads it")
+    p_run.add_argument("--repo", required=True,
+                       help="clean checkout at the PR head; the reviewer reads it, and it serves as --in")
     p_run.add_argument("--profile", default="reviewer", help="Hermes profile the one-shot reviewer runs in")
     p_run.add_argument("--timeout", type=int, default=1800, help="seconds to wait for the reviewer")
     args = parser.parse_args(argv)
@@ -374,9 +415,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         if args.step == "prepare":
-            out = prepare(args.pr)
+            out = prepare(args.pr, args.checkout)
         elif args.step == "commit":
-            out = commit(args.pr, args.envelope)
+            out = commit(args.pr, args.envelope, checkout=args.checkout)
         else:
             out = run(args.pr, args.repo, args.profile, args.timeout)
     except (RecordError, OSError, ValueError) as exc:

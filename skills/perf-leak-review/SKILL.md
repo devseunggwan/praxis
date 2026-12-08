@@ -103,6 +103,14 @@ wraps this skill's run, so the skill itself still writes nothing:
 "${CLAUDE_SKILL_DIR}/record_review.py" commit --pr <PR URL> --envelope <envelope file>
 ```
 
+GitHub refuses `gh pr diff` past 300 files (`PullRequest.diff too_large`).
+Then pass `--in <checkout at the PR head>` to both `prepare` and `commit`: they
+check that the checkout's `HEAD` is the PR head, fetch `<base>` from the PR's
+base repository, and diff `<base tip>...<head>` locally. `run` passes its
+`--repo` checkout as `--in`, so it needs no extra flag. Never review a
+hand-made subset of the diff instead: the record binds the full PR diff, so a
+subset review cannot be committed.
+
 `commit` refuses when the head or diff moved since `prepare`, or when the
 envelope fails the validator, and prints one verification-anchor row. Put
 that row in the anchor before the merge question and list any candidate you
