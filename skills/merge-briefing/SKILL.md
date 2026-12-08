@@ -143,7 +143,9 @@ Six parts, in this order:
 1. **What changed**: one plain sentence of what the PR does and what changes
    for the user, then the scope
 2. **What was verified**: real output with the command, and the deepest real
-   surface each claim reached on the current head
+   surface each claim reached on the current head. Grade CI and test-only
+   anchor rows `PASS(mock)`: a passing suite exercises its test setup, not the
+   installed runtime, even when a merge-question gate accepts the row
 3. **What was NOT verified**: skipped, deferred, blocked, CI-pending
 4. **Risk / blast radius**: who breaks if this is wrong, including the deploy
    the merge itself sets off (base-branch `on: push` workflows, GitOps sync);

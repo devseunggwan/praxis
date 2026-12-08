@@ -21,6 +21,15 @@ derived from the author's dotfiles PR-workflow template):
    plus mock-graded anchor rows reads as verified until they ask. When the
    gap is closable before merge (a preview run), offer that as the
    recommended option rather than deferring it to "first prod run".
+   For a feature whose user input feeds a downstream job (keywords saved in
+   the UI that a collection run consumes, settings a sync reads), part 2
+   names the whole data chain it measured: the input saved through the real
+   UI or API, the downstream run that read it (the log line showing it picked
+   the input up), the stored result, and the result shown back, with the head
+   each hop ran on and which commits since then were only tested. Users ask
+   "did real saved data run through the pipeline?" before approving a
+   multi-repo feature; a briefing that lists only API calls and tests reads
+   as not having done it.
    A live run of a *neighbouring* path is not the fix verified: when the PR
    fixes a specific failure, name whether the live run hit **that** failure
    (same endpoint, same status) or a stand-in (another error the same code
