@@ -256,8 +256,13 @@ Agent(
 ```
 
 The list is the one `record_review.py run` writes (see *Merge gate*): every
-file the diff leaves behind that is not deleted, binary, docs or data, with
+file the diff leaves behind that is not deleted, binary, docs, data or a
+test (a `test`, `tests`, `__tests__` or `spec` directory, or a test file
+name such as `test_x.py`, `x_test.go`, `a.spec.ts`, `FooTest.java`), with
 the diff lines that cover it, or `(none: the diff changes no code file)`.
+Tests are left out because the brief's read budget is the hunks' lifecycle
+sites, and reviewers skipped them in every run observed, so listing them only
+refused empty envelopes from reviewers that had read all the code.
 Give it in the **first** dispatch, as required reading rather than "files to
 open": reviewers given the same paths as soft context searched, or read only
 the diff, and returned empty; on a deletion-heavy diff one told to "focus on

@@ -489,3 +489,51 @@ def test_reviewed_envelope_records_a_new_head_whose_diff_is_unchanged(env, tmp_p
     result = _recorder(env, "commit", "--pr", URL, "--envelope", str(envelope_file))
     assert result.returncode == 0, result.stderr
     assert _gate(env) == 0
+
+
+def _added(path: str) -> str:
+    return f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n+y = 1\n"
+
+
+_TEST_PATHS = [
+    "tests/test_x.py", "pkg/tests/helpers/common.py", "test/unit.py", "Tests/AppTests.swift",
+    "web/src/__tests__/b.js", "spec/models/user_spec.rb", "conftest.py", "pkg/x_test.go",
+    "app/x_test.py", "web/a.test.ts", "web/a.spec.tsx", "src/FooTest.java", "src/FooTests.cs",
+    "src/ATest.java", "src/aTest.java", "src/URLTests.cs", "web/Button.spec.native.ts", "pkg/x_test.integration.go",
+]
+# names that only contain "test" as a substring stay code the reviewer must read
+_CODE_PATHS = [
+    "contests/y.py", "latest.py", "attestation/check.go", "testing_utils.py", "src/Latest.java",
+    "src/test_data_loader/__init__.py", "pytest_plugin.py", "app/testimonials.py", "src/Contest.java",
+]
+
+
+def test_test_files_are_not_required_reading(env):
+    # the brief's read budget is the hunks' lifecycle sites, so reviewers skip test files and the list must too
+    (env["state"] / "diff").write_text("".join(_added(p) for p in _TEST_PATHS + _CODE_PATHS))
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": [FINDING]}))
+    assert _run(env).returncode == 0
+    required = (env["state"] / "prompt").read_text().split("REQUIRED reading")[1]
+    repo = os.path.realpath(env["repo"])
+    for path in _TEST_PATHS:
+        assert f"{repo}/{path} " not in required, path
+    for path in _CODE_PATHS:
+        assert f"{repo}/{path} " in required, path
+
+
+def test_only_test_files_changed_lists_no_required_file(env):
+    (env["state"] / "diff").write_text(_added("tests/test_x.py"))
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert "(none: the diff changes no code file)" in (env["state"] / "prompt").read_text()
+
+
+def test_empty_envelope_from_a_reviewer_that_read_the_code_but_not_the_tests_is_recorded(env):
+    (env["state"] / "diff").write_text(DIFF + _added("tests/test_x.py"))
+    _reviewer_says(env, json.dumps({"repo_root": "/r", "findings": []}))
+    _reviewer_read(env, _diff_path(env), str(env["repo"] / "x.py"))
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert _gate(env) == 0
