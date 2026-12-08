@@ -52,17 +52,21 @@ from _hook_runtime import fail_open  # type: ignore[import-not-found]  # noqa: E
 from _payload import read_payload  # type: ignore[import-not-found]  # noqa: E402
 from block_message import format_block  # type: ignore[import-not-found]  # noqa: E402
 from _mutating_call import (  # type: ignore[import-not-found]  # noqa: E402
+    _AWS_READ_PREFIXES,
     _NONWRITING_REDIRECT_RE,
     MUTATING_MCP_VERBS,
     _SUBSTITUTION_RE,
     drop_prose_values,
     _segment_is_readonly,
+    _is_inert_segment,
     _subcommand,
     bash_is_readonly,
     mcp_is_mutating,
 )
 from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
+    SHELL_KEYWORDS,
     SHELL_SEPARATORS,
+    _closing_backtick,
     heredoc_sources,
     iter_command_starts,
     safe_tokenize,
@@ -283,11 +287,21 @@ def _git_reconfigured(segments: list[list[str]]) -> bool:
                and not _git_is_local(strip_prefix(seg)) for seg in segments)
 
 
-def _reorders(segments: list[list[str]]) -> bool:
+def _reorders(segments: list[list[str]],
+              keywords: frozenset[str] = _REORDERING) -> bool:
     # `f ( ) {` reaches the tokenizer as separate `(` and `)` tokens.
-    return any(tok in _REORDERING or _FUNCTION_DEF_RE.fullmatch(tok)
+    return any(tok in keywords or _FUNCTION_DEF_RE.fullmatch(tok)
                or (tok == "(" and seg[i + 1:i + 2] == [")"])
                for seg in segments for i, tok in enumerate(seg))
+
+
+# What still refuses when every command is local: a function body sits in its
+# definition's arguments (`mkdir () { kubectl delete ...; }` reads as a
+# `mkdir`), a `case` pattern reads as the command word
+# (`case ls in ls) kubectl delete ...`), and a trap, coprocess or `select`
+# body runs out of line. A loop's body is ordinary segments, read like any
+# other.
+_DEFINES_CODE = (_REORDERING - {"for", "while", "until", "do"}) | {"case"}
 
 
 def _segment_is_local(argv: list[str], git_reconfigured: bool = False) -> bool:
@@ -465,6 +479,302 @@ def _prod_output_reaches_remote(
     return False
 
 
+# --- Every command local: the closed shape for loops and `$(...)` ---------
+#
+# A loop or a substitution makes the order of segments meaningless, so the
+# split below cannot tell whether the marker names a remote segment's target.
+# Order only matters when a remote segment exists. When every command the
+# shell would run, inside each loop body and each substitution included, is
+# read-only or local, nothing reaches production wherever the marker sits.
+# The shape is closed: a command not recognised as read-only or local, a
+# substitution the walker cannot extract, a line the tokenizer cannot parse,
+# or an expansion where it could change what a command does keeps the ask.
+
+_SUBST_WORD = "__praxis_subst__"
+_MAX_SUBST_DEPTH = 4
+# bash reads `#` as a comment only at the start of a word.
+_WORD_BREAK = " \t\n;|&()<>"
+
+
+def _comment_at(text: str, i: int) -> bool:
+    return text[i] == "#" and (i == 0 or text[i - 1] in _WORD_BREAK)
+
+
+def _line_end(text: str, i: int) -> int:
+    end = text.find("\n", i)
+    return len(text) if end == -1 else end
+
+
+def _span_end(text: str, start: int) -> int | None:
+    """Index of the `)` closing a `$(` whose body starts at `start`, or None.
+
+    Quote-, comment- and nesting-aware like the shell, so `)` inside a quoted
+    string or a comment does not close the span, and an apostrophe inside a
+    comment does not open a quote."""
+    depth, i, n = 1, start, len(text)
+    in_double = False
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if text.startswith("$(", i):
+            inner = _span_end(text, i + 2)
+            if inner is None:
+                return None
+            i = inner + 1
+            continue
+        if ch == "`":
+            close = _closing_backtick(text, i + 1)
+            if close is None:
+                return None
+            i = close + 1
+            continue
+        if in_double:
+            in_double = ch != '"'
+        elif ch == "'":
+            close = text.find("'", i + 1)
+            if close == -1:
+                return None
+            i = close
+        elif ch == '"':
+            in_double = True
+        elif _comment_at(text, i):
+            i = _line_end(text, i)
+            continue
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if not depth:
+                return i
+        i += 1
+    return None
+
+
+def _split_substitutions(text: str) -> tuple[str, list[str]] | None:
+    """`text` with each active `$( ... )` / backtick span replaced by one
+    word, and the inner text of those spans; None when one cannot be closed,
+    a process substitution runs, or the quoting is one this walker does not
+    model. Inside single quotes and comments both are text."""
+    out: list[str] = []
+    spans: list[str] = []
+    i, n = 0, len(text)
+    in_single = in_double = False
+    while i < n:
+        ch = text[i]
+        if in_single:
+            in_single = ch != "'"
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if not in_double and _comment_at(text, i):
+            end = _line_end(text, i)
+            out.append(text[i:end])
+            i = end
+            continue
+        if ch == "'" and not in_double:
+            in_single = True
+        elif ch == '"':
+            in_double = not in_double
+        elif text.startswith(("<(", ">(", "$'"), i):
+            return None
+        elif text.startswith("$(", i) or ch == "`":
+            start = i + (2 if ch == "$" else 1)
+            end = (_span_end(text, start) if ch == "$"
+                   else _closing_backtick(text, start))
+            if end is None:
+                return None
+            if ch == "`" and "\\" in text[start:end]:
+                return None  # bash removes `\` before `$`, `` ` `` or `\` in a backtick body
+            spans.append(text[start:end])
+            out.append(_SUBST_WORD)
+            i = end + 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out), spans
+
+
+def _command_texts(command: str, depth: int = 0) -> list[str] | None:
+    """`command` and every substitution body it runs, or None when one of
+    them cannot be extracted."""
+    split = _split_substitutions(command)
+    if split is None:
+        return None
+    outer, spans = split
+    if spans and depth >= _MAX_SUBST_DEPTH:
+        return None
+    texts = [outer]
+    for span in spans:
+        inner = _command_texts(span, depth + 1)
+        if inner is None:
+            return None
+        texts.extend(inner)
+    return texts
+
+
+# Binaries whose arguments cannot make them run a program or write anywhere
+# but this machine, so an expanded argument (`$var`, a substitution's output)
+# is as harmless as a literal one. `rg` (`--pre`), `find` (`-exec`), `sort`
+# (`--compress-program`) and `sed` (the `e` command) are absent: an expanded
+# word can carry the flag that runs a program.
+_EXPANSION_SAFE = frozenset((
+    "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "echo",
+    "printf", "jq", "cut", "tr", "column", "diff", "file", "stat", "du", "df",
+    "which", "type", "pwd", "basename", "dirname", "realpath", "true",
+    "false", ":", "uniq", "cd", "cmp", "mkdir", "touch", "mktemp",
+))
+# Verb-first CLIs: an expansion before the verb can become the verb or shift
+# it (`kubectl --context $(echo x delete) get`), one after it is a value.
+# `gh api` (`-X DELETE`) and `git grep` (`-O <program>`) take an expanded
+# flag that writes or runs something, so they refuse any expansion; so does a
+# git subcommand that is local rather than read-only, since an expanded
+# `--upload-pack=<program>` or `--unsafe-paths` gets past the literal check
+# in `_git_is_local`.
+_VERB_BINARIES = frozenset(("git", "gh", "kubectl", "aws", "docker"))
+
+
+def _is_expanded(tok: str) -> bool:
+    return "$" in tok or _SUBST_WORD in tok
+
+
+# Names a loop, an assignment or `export` may set without changing what a
+# later command runs. Closed: a lower-case or one-letter name is a script's
+# own variable, and four names only choose which AWS profile, region or
+# kube config a read uses, as `--profile` and `--kubeconfig` already do.
+# Anything else (`PATH`, `GIT_EXTERNAL_DIFF`, `PAGER`, `BASH_ENV`,
+# `LD_PRELOAD`, `DYLD_*`, ...) can make a read-only command run a program.
+_TARGET_VARS = frozenset(("AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "KUBECONFIG"))
+_SCRIPT_VAR_RE = re.compile(r"[a-z_][a-z0-9_]*|[A-Z]")
+
+
+def _sets_only_inert_names(argv: list[str]) -> bool:
+    """Every name the segment assigns -- a `for` variable, a prefix or bare
+    assignment, an `export` argument -- is a script variable or a target
+    selector, and no peeled wrapper word can carry a command: `strip_prefix`
+    drops `env -S "<command>"`, which env then runs."""
+    rest = strip_prefix(argv)
+    peeled = argv[:len(argv) - len(rest)]
+    wrapper_words = [tok for tok in peeled if not _ASSIGNMENT_RE.match(tok)]
+    if any(_is_expanded(tok) or tok.startswith(("-S", "--split-string"))
+           for tok in wrapper_words):
+        return False
+    names = [tok.split("=", 1)[0].rstrip("+") for tok in peeled if _ASSIGNMENT_RE.match(tok)]
+    if "for" in peeled:
+        names.append(rest[0] if rest else "")
+    if rest[:1] == ["export"]:
+        names.extend(tok.split("=", 1)[0] for tok in rest[1:])
+    return all(name in _TARGET_VARS or _SCRIPT_VAR_RE.fullmatch(name) for name in names)
+
+
+def _is_header(argv: list[str]) -> bool:
+    """Assignments, keywords, or a `for NAME in WORDS` header after leading
+    keywords (`do for x in ...`): the words become values, checked where a
+    command expands them."""
+    i = 0
+    while i < len(argv) and argv[i] in SHELL_KEYWORDS and argv[i] != "for":
+        i += 1
+    return i == len(argv) or _is_inert_segment(argv[i:])
+
+
+def _verb_index(binary: str, argv: list[str], sub: str) -> int:
+    """Where `_subcommand` found `sub`: an earlier token spelled the same may
+    be a flag's value (`kubectl -n get ... get`)."""
+    return next((i for i, tok in enumerate(argv)
+                 if tok == sub and _subcommand(binary, argv[:i + 1]) == sub),
+                len(argv))
+
+
+def _expansions_are_inert(argv: list[str]) -> bool:
+    if _is_header(argv):
+        return True
+    argv = strip_prefix(argv)
+    expanded = [i for i, tok in enumerate(argv) if _is_expanded(tok)]
+    if not expanded:
+        return True
+    if expanded[0] == 0:
+        return False  # the command word itself is expanded
+    binary = argv[0].rsplit("/", 1)[-1]
+    if binary in _EXPANSION_SAFE:
+        return True
+    if binary not in _VERB_BINARIES:
+        return False
+    sub = _subcommand(binary, argv)
+    if sub is None or (binary, sub) in (("gh", "api"), ("git", "grep")):
+        return False
+    if binary == "git" and not _segment_is_readonly(argv):
+        return False
+    return expanded[0] > _verb_index(binary, argv, sub)
+
+
+# `aws <service> <read-op>`, the verb read as a query: the closed prefix set
+# the shared classifier already names (`describe-`, `get-`, `list-`, ...).
+# The shared classifier admits only `aws sts`; this gate reads the same shape
+# for every service, because a read in production is not what it asks about.
+# Global options must precede the service and the operation must follow it
+# directly; `_expansions_are_inert` already refuses an expanded word before
+# the service, which could carry another operation.
+def _aws_reads(argv: list[str]) -> bool:
+    argv = strip_prefix(argv)
+    if not argv or argv[0].rsplit("/", 1)[-1] != "aws":
+        return False
+    service = _subcommand("aws", argv)
+    if service is None:
+        return False
+    at = _verb_index("aws", argv, service)
+    op = argv[at + 1] if at + 1 < len(argv) else ""
+    return op.startswith(_AWS_READ_PREFIXES)
+
+
+# `export NAME=value ...`: an assignment, as a bare `NAME=value` already is.
+_EXPORT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:=.*)?", re.S)
+
+
+def _is_export(argv: list[str]) -> bool:
+    return (len(argv) >= 2 and argv[0] == "export"
+            and all(_EXPORT_RE.fullmatch(tok) for tok in argv[1:]))
+
+
+def _every_command_is_local(command: str) -> bool:
+    """True when every command the shell would run -- each segment, each loop
+    body, each substitution body -- is read-only or local, with no expanded
+    word placed where it could change that.
+
+    Any exception refuses: `main` is fail-open, so one escaping from here
+    would release the call."""
+    try:
+        return _walk_every_command(command)
+    except Exception:
+        return False
+
+
+def _walk_every_command(command: str) -> bool:
+    texts = _command_texts(command)
+    if texts is None:
+        return False
+    segments: list[list[str]] = []
+    for text in texts:
+        try:
+            tokens = safe_tokenize(_NONWRITING_REDIRECT_RE.sub(" ", text), strict=True)
+        except ValueError:
+            return False  # a line the tokenizer cannot read hides its command
+        segments.extend(seg for seg, _pipe in _segments_with_pipes(tokens))
+    if not segments or _reorders(segments, _DEFINES_CODE):
+        return False
+    git_reconfigured = _git_reconfigured(segments)
+    return all(
+        _sets_only_inert_names(seg)
+        and (_is_header(seg) or _is_export(seg)
+             or (_expansions_are_inert(seg)
+                 and (_segment_is_local(seg, git_reconfigured) or _aws_reads(seg))))
+        for seg in segments)
+
+
 def _bash_reaches_prod(command: str) -> bool:
     """True when a segment that reaches beyond this machine can act on the
     production target the command names.
@@ -486,10 +796,15 @@ def _bash_reaches_prod(command: str) -> bool:
     anything), a background `&` (the backgrounded segment is still running
     when the next one starts), a `/dev/tcp` or `/dev/udp` path (a redirect
     into it is a network write), and a marker that no segment carries (it sat
-    in text the tokenizer dropped).
+    in text the tokenizer dropped). Before that fallback, a command whose
+    every command -- loop bodies and substitution bodies included -- is
+    read-only or local is quiet (`_every_command_is_local`).
     """
-    if (_SUBSTITUTION_RE.search(command) or heredoc_sources(command)
-            or _NETWORK_REDIRECT_RE.search(command)):
+    if heredoc_sources(command) or _NETWORK_REDIRECT_RE.search(command):
+        return True
+    if _every_command_is_local(command):
+        return False
+    if _SUBSTITUTION_RE.search(command):
         return True
     tokens = safe_tokenize(_NONWRITING_REDIRECT_RE.sub(" ", command))
     if "&" in tokens:

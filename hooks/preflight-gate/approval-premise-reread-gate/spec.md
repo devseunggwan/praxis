@@ -393,7 +393,9 @@ announce itself in its path), `git push` / `remote` / `config` / `submodule`
 per commit).
 
 The split falls back to the old whole-command answer (ask) wherever it cannot
-see the order of execution:
+see the order of execution, unless every command the shell would run is
+read-only or local (see
+[Loops and substitutions whose every command is local](#loops-and-substitutions-whose-every-command-is-local-issue-1762)):
 
 - a substitution or a heredoc anywhere: the tokenizer blanks heredoc bodies
   and keeps a substitution inside one word, so the command the shell runs
@@ -505,6 +507,100 @@ program (`ssh host '<cmd>'`) have the same shape.
 The message's first question now covers a call with no approval: such a call
 says why it needs none (for example, that it only reads) instead of restating
 an approval that was never given.
+
+## Loops and substitutions whose every command is local (issue #1762)
+
+The fallbacks above ask because order stops meaning anything inside a loop or
+a substitution. Order only matters when a segment reaches beyond this machine.
+So before falling back, the gate reads every command the shell would run, and
+stays quiet when each one is read-only or local. On one install most of what
+this gate still asked about read production in a loop
+(`for r in ...; do aws iam list-role-policies --role-name $r ...; done`,
+`for p in $(kubectl get pods -o name); do kubectl logs $p ...; done`).
+
+The shape is closed. The gate is quiet only when all of these hold:
+
+- **No heredoc and no `/dev/tcp` or `/dev/udp` path.** These keep the old
+  answer: a heredoc body is input to a program whose reading the gate cannot
+  check.
+- **Every substitution can be extracted.** A walker that tracks single and
+  double quotes and comments lifts each active `$( ... )` and backtick span,
+  recursively, up to four levels, and puts one placeholder word in its place.
+  Inside single quotes and comments both are text (a JMESPath `--query` value
+  with backticks runs nothing), and an apostrophe in a comment opens no quote
+  (`echo hi # don't` followed by a line with `$(...)` still has that
+  substitution read).
+  The walker refuses an unclosed span, a process substitution (`<(`, `>(`),
+  ANSI-C quoting (`$'...'`, where `\'` is a quote character and a plain scan
+  can read a running substitution as quoted text), a backslash inside a
+  backtick body (bash removes it before `$`, so `` `echo \$(cmd)` `` runs
+  `cmd`), and a fifth level.
+- **Every line tokenizes.** The tokenizer drops a line it cannot parse; here
+  that refuses (`safe_tokenize(..., strict=True)`), since the dropped line's
+  command was never seen.
+- **Every segment, in the command and in each substitution body, is one of:**
+  a loop header or keyword (`for NAME in WORDS`, `do`, `done`, after leading
+  keywords), an assignment, `export NAME=value`, a read-only or local segment
+  by the rules above, or `aws <service> <read-op>` where the operation starts
+  with `describe-`, `get-`, `list-`, `search-`, `query-` or `batch-get-` and
+  directly follows the service. The shared classifier admits only `aws sts`;
+  this gate reads the same prefix set for every service, because a read in
+  production is not what it asks about.
+- **No expanded word can change what a segment does.** A loop variable or a
+  substitution's output reaches a command as words, which can carry a flag.
+  An expanded word (`$...` or the placeholder) is allowed only as an argument
+  of a command whose arguments cannot run a program or write elsewhere (`ls`,
+  `cat`, `grep`, `echo`, `printf`, `jq`, `cut`, `wc`, `diff`, `basename`,
+  `uniq`, `cd`, `mkdir`, `touch`, ...; the list is `_EXPANSION_SAFE`), or
+  after the verb of `git`, `gh`, `kubectl`, `aws` or `docker`. Before the
+  verb it could become the verb (`kubectl --context $c get` with
+  `c='x delete'`). `gh api` (`-X DELETE`) and `git grep` (`-O <program>`)
+  refuse an expanded word anywhere; `rg` (`--pre`), `find` (`-exec`), `sort`
+  (`--compress-program`) and `sed` (the `e` command) are not in the list. An
+  expanded command word (`$c delete ...`) refuses. A `git` subcommand that is
+  local rather than read-only (`fetch`, `apply`, `commit`, ...) refuses an
+  expanded word too: the local rule checks `--upload-pack` and
+  `--unsafe-paths` only in literal words.
+- **Every name the command sets is inert.** A `for` variable, a bare or
+  prefix assignment and an `export` argument may set only a lower-case or
+  one-letter name (a script's own variable) or one of `AWS_PROFILE`,
+  `AWS_REGION`, `AWS_DEFAULT_REGION`, `KUBECONFIG`, which choose where a read
+  goes as `--profile` and `--kubeconfig` already do. `PATH`,
+  `GIT_EXTERNAL_DIFF`, a pager, `BASH_ENV` or `LD_PRELOAD` can make a
+  read-only command run a program, so setting them refuses. A wrapper word
+  that `strip_prefix` peels (`env`, `sudo`, `nice`, ...) must be literal and
+  must not be `-S` / `--split-string`, since `env -S "<text>"` runs that
+  text as the command.
+
+Anything else keeps the old fallback, which asks. A function definition
+(`f()`, `f ( )`, `function f`), `case`, `trap`, `coproc` and `select` refuse
+wherever they appear: a function body sits in its definition's arguments, so
+`mkdir () { kubectl delete ...; }` would otherwise read as a `mkdir`, and a
+`case` pattern reads as the command word (`case ls in ls) kubectl delete`).
+`eval`, `xargs`, `while read` and a call to a function are not read-only or
+local, so they ask too. Any exception in this check refuses rather than
+reaching the fail-open wrapper.
+
+Accepted ceilings, unchanged from `main`: the shared read-only classifier,
+which runs before this gate's own checks, reads `$var` as a literal word,
+drops a line it cannot parse, and peels prefix assignments and wrapper
+options (`GIT_PAGER=<program> git log`, `env -S '<command>' ls`). Such a
+command with nothing else in it is
+quiet on `main` and on this branch; the suite pins these shapes with a local
+first segment so they reach the check above. A redirect into a file counts
+as local here as in the split above, so a loop writing `> /mnt/<share>/f`
+into a network mount is quiet, as `echo x > /mnt/<share>/f; mkdir y` already
+is on `main`.
+
+Replay over local session history (66,548 distinct Bash commands, not
+committed): main asks 560, this branch asks 527. All 33 that stopped were read
+by hand: `aws` describe, list and batch-get calls (20 of them depend on the
+`aws` read rule), `kubectl get`, `logs` and `auth can-i`, `gh` reads, `git`
+reads and local file reads in loops or substitutions. None writes to
+production. No call moved from quiet to ask. What still asks in these shapes:
+heredocs, internal CLIs run with a production flag, interpreters and scripts,
+`date`, `curl`, a loop that redirects after `done`, and a `git` call after a
+variable assignment (the closed git-local rule above).
 
 ## Operator notes
 

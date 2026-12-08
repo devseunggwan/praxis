@@ -199,6 +199,25 @@ def test_same_line_ack_marker_survives_alongside_the_comment() -> None:
     ]
 
 
+# ---------------------------------------------------------------------------
+# strict=True (issue #1762)
+# ---------------------------------------------------------------------------
+#
+# The default drops a line shlex cannot parse. A caller that releases only
+# when it has seen every command asks for the error instead.
+
+def test_strict_raises_on_a_line_the_default_drops() -> None:
+    command = "ls\nkubectl delete pod p 'x"
+    assert "kubectl" not in safe_tokenize(command)
+    with pytest.raises(ValueError):
+        safe_tokenize(command, strict=True)
+
+
+def test_strict_matches_the_default_on_a_parsable_command() -> None:
+    command = "git status # don't\ngh pr view 1"
+    assert safe_tokenize(command, strict=True) == safe_tokenize(command)
+
+
 def test_plain_same_line_comment_is_stripped_not_tokenized() -> None:
     """A non-`:ack` trailing comment is bash-ignored text, never a command, so
     it is dropped from the stream rather than kept as `#`+word tokens — while
