@@ -490,6 +490,27 @@ Lane verdicts are claims. Re-read the code path behind every `drop` /
   5x per file. Show the mutation that proves the old test vacuous (comment out
   the call → old green, new red) next to the before/after seconds, and report
   it as an accepted trade-off rather than an IMPROVE win.
+- **"Concurrency works" tests that only assert "no exception".** A test that
+  gathers N calls to a lock-guarded coroutine and ends with "no error =
+  success" passes with the lock replaced by `nullcontext()`. Assert the
+  serialization the lock exists for, and a state counter the guarded update
+  bumps ending exactly at the call count. Where the guarded section itself
+  contains the delay `d`, N concurrent waits take at least `(N-1)·d·0.8` (the
+  0.8 absorbs timer slack); where the code updates state under the lock and
+  sleeps outside it, that bound does not hold for a correct implementation, so
+  assert the protected operation's ordering instead (record enter/exit events
+  inside the critical section and check no two overlap). Prove it with the
+  no-lock mutant, and run the timing test 30x before pushing. Mutate each
+  lock-guarded method separately too (drop the lock from `update` only, keep
+  it in `wait`): a timing assertion over concurrent waits stays green when a
+  different method loses its lock. Pin each method with an ordering test:
+  hold the lock in one thread (patch the waited call to block on an `Event`),
+  start the other method in a second thread, assert the shared state is
+  unchanged until the event is released, then assert the new state.
+- **"Does nothing when X is unset" tests that only call the method.** When
+  the skipped action swallows its own errors (a best-effort cancel that logs
+  and returns), calling it anyway still passes. Spy the action
+  (`patch.object(Cls, "_action")`) and `assert_not_called()`.
 - **Race tests over a fake async client that never yields.** If the fake
   store/boto client completes every call without awaiting, "concurrent"
   coroutines run one after another and a removed conditional-write guard stays
