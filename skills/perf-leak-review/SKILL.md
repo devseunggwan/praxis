@@ -98,7 +98,7 @@ One such caller ships in praxis: the merge-gate `perfleak` check
 wraps this skill's run, so the skill itself still writes nothing:
 
 ```bash
-"${CLAUDE_SKILL_DIR}/record_review.py" prepare --pr <PR URL>   # prints the diff path
+"${CLAUDE_SKILL_DIR}/record_review.py" prepare --pr <PR URL>   # prints `head <sha>`, then `diff <path>`
 # Steps 1-4 with --diff <that path> --repo <a checkout of the PR head>
 "${CLAUDE_SKILL_DIR}/record_review.py" commit --pr <PR URL> --envelope <envelope file>
 ```
@@ -116,6 +116,29 @@ envelope fails the validator, and prints one verification-anchor row. Put
 that row in the anchor before the merge question and list any candidate you
 could not refute under the briefing's Open items; a candidate never blocks
 the merge. A push moves the head, so run both steps again on the new head.
+
+The record binds one head, so order the work to need it once: push every
+pending fix first, fixes for open review threads included (bot reviewers
+too), and bring the base in before the review when you are going to; each
+later push, a base merge included, voids the record. Record while you prepare
+the merge question, once the final head's CI is green, not after the approval
+arrives: the gate otherwise denies the approved merge.
+
+Exception, a head move that leaves the PR diff unchanged (a base merge that
+touches none of the PR's files, or a commit followed by its revert): run
+`prepare` on the new head and compare its `.diff` with the reviewed head's
+(`cmp <old>.diff <new>.diff`, exit 0). When they are byte-identical, `commit`
+the reviewed head's envelope (the `envelope` field of its record JSON, written
+to a file) on the new head instead
+of dispatching another reviewer. An identical diff is necessary but not
+sufficient: a base merge can change a callee the diff does not show (a helper
+inside a changed loop loses its cache). So also list the files the head move
+brought in (`git diff --name-only <reviewed head> <new head>`, minus the PR's
+own paths) and reuse the envelope only when none of them is a file the
+reviewer read or a callee of the changed code. Any byte difference needs a
+fresh review. A base merge that also touched a file the PR changes rewrites
+that file's `index <blob>..<blob>` line even when no hunk moved, so expect a
+fresh review then.
 
 On Hermes, one command does all three steps when the caller cannot spend a
 `delegate_task` on the review (a headless run, or one whose result must land

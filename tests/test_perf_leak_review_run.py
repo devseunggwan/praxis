@@ -471,3 +471,21 @@ def test_quoted_diff_header_path_is_decoded(env):
     assert _run(env).returncode == 0
     repo = os.path.realpath(env["repo"])
     assert f"1. {repo}/café x.py (diff lines 1-5)" in (env["state"] / "prompt").read_text()
+
+
+def test_reviewed_envelope_records_a_new_head_whose_diff_is_unchanged(env, tmp_path):
+    # SKILL.md *Merge gate*: a head move that leaves the diff byte-identical reuses the envelope
+    _reviewer_says(env, json.dumps({"repo_root": str(env["repo"]), "findings": [FINDING]}))
+    assert _run(env).returncode == 0
+    reviewed = json.loads(_record_file(env).read_text())
+    old_diff = _diff_path(env)
+    env["head"] = "b" * 40  # a base merge that touched none of the PR's files
+    (env["state"] / "head").write_text(env["head"])
+    assert _gate(env) == 2
+    assert _recorder(env, "prepare", "--pr", URL).returncode == 0
+    assert Path(_diff_path(env)).read_bytes() == Path(old_diff).read_bytes()
+    envelope_file = tmp_path / "reused.json"
+    envelope_file.write_text(json.dumps(reviewed["envelope"]))
+    result = _recorder(env, "commit", "--pr", URL, "--envelope", str(envelope_file))
+    assert result.returncode == 0, result.stderr
+    assert _gate(env) == 0
