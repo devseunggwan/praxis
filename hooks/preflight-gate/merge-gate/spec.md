@@ -1300,9 +1300,13 @@ reason is quoted too, cut to 200 printable characters.
 **One approval, one merge.** The release spends the ref, under `state_lock`,
 in `$PRAXIS_STATE_DIR` (default `~/.praxis/state`) `merge-approval.json`, with
 the session and `tool_use_id` of the call it released. The ref is freed again
-only when that call's `tool_result` in the same session's transcript is
-`is_error`: a sibling gate blocked it or `gh` failed, so nothing merged. A
-call still in flight, or one whose result is not in the transcript, keeps it
+only when that call's `tool_result` in the same session is `is_error`: a
+sibling gate blocked it or `gh` failed, so nothing merged. The result is looked
+up in the transcript tail first, then in the whole transcript file (a retry can
+come more than `TRANSCRIPT_SCAN_LINES` lines later), and under the Hermes
+bridge in `state.db` whatever the row's `active` flag (compaction archives the
+rows it summarizes, so the rebuilt transcript no longer holds them). A call
+still in flight, or one whose result none of these holds, keeps it
 spent. A merge that ran and then failed in `gh` (a local `--delete-branch`
 step, say) frees it too; the freed ref can only release the same PR again,
 which `gh` refuses once it is merged. A payload without `session_id` or
