@@ -817,6 +817,35 @@ def session_cwd(session_id: str, db_path: Optional[Path] = None) -> Optional[str
     return cwd
 
 
+def tool_call_failed(session_id: str, tool_use_id: str, db_path: Optional[Path] = None) -> bool:
+    """True when `state.db` holds a failed result for the call `tool_use_id`.
+
+    Reads the session's rows whether active or not: compaction archives the
+    rows it summarizes as `active = 0`, so the rebuilt transcript no longer
+    holds a result the gates may still need to tell whether a call ran. A
+    `<id>#<i>` id stands for one Claude call of a Hermes call, whose failure
+    is the Hermes call's. Any read error is False (the call counts as run).
+    """
+    call_id = tool_use_id.split("#", 1)[0]
+    if not session_id or not call_id:
+        return False
+    db = db_path or state_db_path()
+    if not db.is_file():
+        return False
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = conn.execute(
+                "SELECT content FROM messages WHERE session_id = ? AND role = 'tool' AND tool_call_id = ?",
+                (session_id, call_id),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return any(_tool_failed(content_text(row[0])) for row in rows)
+
+
 # --- decisions ----------------------------------------------------------------
 
 def parse_decision(stdout: str) -> Tuple[str, str, str, dict]:

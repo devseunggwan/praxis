@@ -27,7 +27,7 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "_lib"))
-from _hook_runtime import fail_open  # type: ignore[import-not-found]  # noqa: E402
+from _hook_runtime import fail_open, member_host  # type: ignore[import-not-found]  # noqa: E402
 from _hook_io import emit_decision  # type: ignore[import-not-found]  # noqa: E402
 from _hook_utils import (  # type: ignore[import-not-found]  # noqa: E402
     GH_MERGE_VALUE_FLAGS,
@@ -2258,17 +2258,52 @@ def chat_merge_approved(payload: dict) -> bool:
         return False
 
 
-def _call_failed(entries: list[dict], tool_use_id: str) -> bool:
-    """True when the transcript holds a failed tool_result for `tool_use_id`."""
-    for ev in entries:
-        msg = ev.get("message")
-        content = msg.get("content") if isinstance(msg, dict) else None
-        if not isinstance(content, list) or ev.get("isSidechain"):
-            continue
-        for b in content:
-            if (isinstance(b, dict) and b.get("type") == "tool_result"
-                    and b.get("tool_use_id") == tool_use_id and b.get("is_error")):
-                return True
+def _result_failed(ev: dict, tool_use_id: str) -> bool:
+    """True when `ev` carries a failed tool_result for `tool_use_id`."""
+    msg = ev.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if not isinstance(content, list) or ev.get("isSidechain"):
+        return False
+    return any(isinstance(b, dict) and b.get("type") == "tool_result"
+               and b.get("tool_use_id") == tool_use_id and b.get("is_error")
+               for b in content)
+
+
+def _call_failed(entries: list[dict], tool_use_id: str, *, transcript_path: str = "",
+                 session_id: str = "") -> bool:
+    """True when the session holds a failed tool_result for `tool_use_id`.
+
+    The tail window is read first. A retry can come long after the failed
+    call, so a miss reads the whole transcript file, and on Hermes the host's
+    own store too: compaction drops the summarized rows from the rebuilt
+    transcript while `state.db` keeps them.
+    """
+    if any(_result_failed(ev, tool_use_id) for ev in entries):
+        return True
+    if transcript_path and _transcript_file_has_failure(transcript_path, tool_use_id):
+        return True
+    if session_id and member_host() == "hermes":
+        import _hermes  # type: ignore[import-not-found]  # only Hermes needs it
+        return _hermes.tool_call_failed(session_id, tool_use_id)
+    return False
+
+
+def _transcript_file_has_failure(transcript_path: str, tool_use_id: str) -> bool:
+    """`_result_failed` over every line of the transcript, not only the tail."""
+    needle = json.dumps(tool_use_id)
+    try:
+        with open(transcript_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if needle not in line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(ev, dict) and _result_failed(ev, tool_use_id):
+                    return True
+    except OSError:
+        return False
     return False
 
 
@@ -2393,14 +2428,17 @@ def host_merge_decision(payload: dict) -> _host_approval.Decision:
     try:
         command = (payload.get("tool_input") or {}).get("command")
         code = _split_shell_comment(command)[0] if isinstance(command, str) else ""
-        entries = _load_turn_entries(payload.get("transcript_path", "") or "") or []
+        transcript_path = payload.get("transcript_path", "") or ""
+        session_id = str(payload.get("session_id") or "")
+        entries = _load_turn_entries(transcript_path) or []
         repo, pr, refusal = _provider_target(code, entries)
         return _host_approval.decide(
-            session_id=str(payload.get("session_id") or ""),
+            session_id=session_id,
             tool_use_id=str(payload.get("tool_use_id") or ""),
             repo=repo, pr=pr, refusal=refusal,
             count_items=_briefing_item_count, min_items=MERGE_BRIEFING_MIN_ITEMS,
-            call_failed=lambda tid: _call_failed(entries, tid))
+            call_failed=lambda tid: _call_failed(entries, tid, transcript_path=transcript_path,
+                                                 session_id=session_id))
     except Exception as exc:  # noqa: BLE001 - a crash must refuse, not release
         return _host_approval.Decision(False, f"the provider check failed ({type(exc).__name__})")
 

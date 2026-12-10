@@ -313,9 +313,11 @@ def test_ref_spent_on_a_merge_that_failed_is_freed(env, tmp_path):
     assert _decision(third) == "deny", "the retry spent it again"
 
 
-def _hermes_transcript(tmp_path: Path, merge_result: str) -> Path:
+def _hermes_transcript(tmp_path: Path, merge_result: str, *, compacted: bool = False) -> Path:
     """The relayed-answer session as Hermes stores it, with merge call `m1`
-    answered by `merge_result`, rendered by the bridge's transcript sync."""
+    answered by `merge_result`, rendered by the bridge's transcript sync.
+    `compacted` archives every row up to the merge result the way Hermes
+    compaction does (`active = 0`) behind one summary row."""
     def call(cid: str, command: str) -> str:
         return json.dumps([{"id": cid, "type": "function", "function": {
             "name": "terminal", "arguments": json.dumps({"command": command, "workdir": "/w/r"})}}])
@@ -337,6 +339,10 @@ def _hermes_transcript(tmp_path: Path, merge_result: str) -> Path:
             (6, "assistant", "", None, call("m1", MERGE), None),
             (7, "tool", merge_result, "m1", None, "terminal"),
         ])
+    if compacted:
+        conn.execute("UPDATE messages SET active = 0")
+        conn.execute("INSERT INTO messages (id, session_id, role, content) VALUES "
+                     "(8, 's1', 'user', '[CONTEXT COMPACTION] earlier turns were summarized')")
     conn.commit()
     conn.close()
     out = _hermes.sync_transcript("s1", tmp_path / "hermes-transcripts", db)
@@ -364,6 +370,66 @@ def test_ref_spent_on_a_hermes_merge_that_ran_stays_spent(env, tmp_path):
               + "\n\n[Subdirectory context discovered: r/CLAUDE.md]\n# Repo rules")
     again = _run(MOMENTUM, env, _hermes_transcript(tmp_path, merged), tool_use_id="t2")
     assert _decision(again) == "deny"
+
+
+def _hermes_decide(env: dict, tmp_path: Path, transcript: Path, tool_use_id: str, host="hermes"):
+    """`host_merge_decision` as the Hermes bridge runs it: in process, with the
+    dispatcher's host published and `state.db` under `HERMES_HOME`."""
+    import _hook_runtime
+    gate = _load_impl(MOMENTUM, f"momentum_{host}_{tool_use_id}")
+    payload = {"tool_input": {"command": MERGE}, "transcript_path": str(transcript),
+               "session_id": "s1", "tool_use_id": tool_use_id}
+    _hook_runtime.set_member_host(host)
+    try:
+        with _environ(dict(env, HERMES_HOME=str(tmp_path))):
+            return gate.host_merge_decision(payload)
+    finally:
+        _hook_runtime.set_member_host(None)
+
+
+_GH_FAILED = json.dumps({"output": "X Pull request o/r#999 is not mergeable: the base branch policy "
+                                   "prohibits the merge.", "exit_code": 1, "error": None})
+
+
+def test_ref_spent_on_a_hermes_merge_that_failed_before_compaction_is_freed(env, tmp_path):
+    """Compaction archived the failed merge's result, so the rebuilt transcript
+    no longer holds it; `state.db` still does, and nothing merged."""
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    later = _hermes_transcript(tmp_path, _GH_FAILED, compacted=True)
+    assert "m1" not in later.read_text(), "compaction should drop the merge from the transcript"
+    assert _hermes_decide(env, tmp_path, later, "t2").released
+    assert not _hermes_decide(env, tmp_path, later, "t3").released, "the retry spent it again"
+
+
+def test_ref_spent_on_a_hermes_merge_that_ran_before_compaction_stays_spent(env, tmp_path):
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    merged = json.dumps({"output": "merged", "exit_code": 0, "error": None})
+    later = _hermes_transcript(tmp_path, merged, compacted=True)
+    decision = _hermes_decide(env, tmp_path, later, "t2")
+    assert not decision.released and "already released another merge" in decision.detail
+
+
+def test_other_hosts_never_read_hermes_state_db(env, tmp_path):
+    """Another host's session id never reaches Hermes's store."""
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    later = _hermes_transcript(tmp_path, _GH_FAILED, compacted=True)
+    assert not _hermes_decide(env, tmp_path, later, "t2", host="claude").released
+
+
+def test_ref_spent_on_a_merge_that_failed_past_the_tail_window_is_freed(env, tmp_path):
+    """The retry comes after more lines than the gate's tail window holds."""
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    later = _transcript(tmp_path, "momentum-merge-host-relayed-failed-merge.jsonl")
+    filler = json.dumps({"type": "assistant", "message": {
+        "role": "assistant", "content": [{"type": "text", "text": "still working"}]}})
+    with later.open("a") as fh:
+        fh.write((filler + "\n") * 500)
+    assert _decision(_run(MOMENTUM, env, later, tool_use_id="t2")) is None
+    assert _decision(_run(MOMENTUM, env, later, tool_use_id="t3")) == "deny", "the retry spent it again"
 
 
 def test_failed_call_frees_the_ref_only_in_its_own_session(env, tmp_path):

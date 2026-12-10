@@ -25,8 +25,9 @@ ref must not have released an earlier merge.
 One approval releases one merge. The ref is recorded as spent, under the state
 lock, when it releases a call. It is freed again only when that call came back
 as a failed tool result (a sibling gate blocked it, or `gh` failed), because
-then nothing merged; a call still in flight, or one whose result is not in the
-transcript, keeps it spent.
+then nothing merged; a call still in flight, or one whose result cannot be
+found (the transcript tail, the whole transcript file, and on Hermes the
+`state.db` rows compaction archived), keeps it spent.
 
 Both gates ask through `decide`, and the first one to ask for a tool call
 records the outcome under that call's id, so the provider runs and the ref is
