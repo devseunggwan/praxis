@@ -231,6 +231,16 @@ def test_transcript_sync_replay_rejects_bad_input(tmp_path):
     assert sync_replay.main([str(lib), str(lib), str(tmp_path / "missing.db")]) == 2
 
 
+def test_transcript_sync_replay_rejects_a_bad_last_env(tmp_path, monkeypatch, capsys):
+    """A non-numeric $LAST is an argparse usage error (exit 2), not a ValueError traceback."""
+    monkeypatch.setenv("LAST", "many")
+    lib = _REPO / "hooks" / "_lib"
+    with pytest.raises(SystemExit) as exc:
+        sync_replay.main([str(lib), str(lib), str(tmp_path / "x.db")])
+    assert exc.value.code == 2
+    assert "--last" in capsys.readouterr().err
+
+
 # --- bridge-latency-bench -----------------------------------------------------
 
 def test_bridge_latency_bench_runs_on_a_copy(tmp_path, monkeypatch, capsys):

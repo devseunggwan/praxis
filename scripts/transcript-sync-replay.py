@@ -149,7 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("main_lib", type=Path, help="hooks/_lib of the base ref")
     ap.add_argument("branch_lib", type=Path, help="hooks/_lib of the branch")
     ap.add_argument("db", type=Path, help="a copy of a Hermes state.db (opened read-only)")
-    ap.add_argument("--last", type=int, default=int(os.environ.get("LAST", "30")),
+    # A string default goes through `type=int`, so a bad $LAST is an argparse error, not a traceback.
+    ap.add_argument("--last", type=int, default=os.environ.get("LAST", "30"),
                     help="syncs measured at the end of the bench sessions (default: $LAST or 30)")
     ap.add_argument("--work", type=Path, default=None, help="scratch dir (default: a new temp dir)")
     a = ap.parse_args(argv)
