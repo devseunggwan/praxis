@@ -348,6 +348,15 @@ def test_bridge_merge_replay_fails_when_the_bridge_crashes(tmp_path, capsys):
         assert "bridge failed" in captured.err
 
 
+def test_bridge_merge_replay_reports_an_interpreter_it_cannot_launch(tmp_path, capsys):
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text(json.dumps({"rows": [["user", "merge it"]],
+                                    "command": "gh pr merge 1 --repo o/r --squash"}), encoding="utf-8")
+    missing = tmp_path / "no-such-python"
+    assert merge_replay.main([str(scenario), "--python", str(missing)]) == 2
+    assert f"cannot run {missing}" in capsys.readouterr().err
+
+
 # --- merge-gate-byte-identity -------------------------------------------------
 
 def test_byte_identity_same_tree_has_no_diff(tmp_path, monkeypatch, capsys):
