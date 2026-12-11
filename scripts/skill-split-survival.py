@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 
@@ -31,15 +32,31 @@ def deepen(line: str) -> str:
 
 
 def moved_forms(line: str) -> set[str]:
-    """``line`` as it may read after moving into ``references/``."""
-    deep = deepen(line)
-    return {deep, deep.replace("](#", "](../SKILL.md#")}
+    """``line`` as it may read after moving into ``references/``.
+
+    Each in-page anchor ``](#a)`` is judged on its own: it keeps ``](#a)`` when
+    its heading moved along, or reads ``](../SKILL.md#a)`` when the heading
+    stayed in the spine, so a line with two anchors may mix both.
+    """
+    parts = deepen(line).split("](#")
+    forms = {parts[0]}
+    for part in parts[1:]:
+        forms = {f + sep + part for f in forms for sep in ("](#", "](../SKILL.md#")}
+    return forms
 
 
 def missing_lines(old: str, texts: list[str]) -> tuple[list[str], int]:
-    pool = {line for t in texts for line in t.split("\n")}
+    """Lines of ``old`` with no copy left; each new line answers for one old line only."""
+    pool = Counter(line for t in texts for line in t.split("\n"))
     lines = [line for line in old.split("\n") if line.strip()]
-    return [line for line in lines if line not in pool and not moved_forms(line) & pool], len(lines)
+    missing = []
+    for line in lines:
+        match = next((f for f in [line, *sorted(moved_forms(line))] if pool[f] > 0), None)
+        if match is None:
+            missing.append(line)
+        else:
+            pool[match] -= 1
+    return missing, len(lines)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -143,6 +143,44 @@ def test_skill_split_survival_accepts_an_anchor_rewritten_to_the_spine(tmp_path,
     assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 1
 
 
+def test_skill_split_survival_judges_each_anchor_on_a_line(tmp_path, capsys):
+    """One anchor moved with its heading, the other's heading stayed in the spine."""
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Demo\n\n## Recovery\n\n## Detail\n\n"
+                                    "See [Recovery](#recovery) and [Detail](#detail).\n", encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+
+    (skill / "references").mkdir()
+    (skill / "SKILL.md").write_text("# Demo\n\n## Recovery\n", encoding="utf-8")
+    (skill / "references" / "d.md").write_text(
+        "## Detail\n\nSee [Recovery](../SKILL.md#recovery) and [Detail](#detail).\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 0
+    assert "0 missing of 4 non-blank lines" in capsys.readouterr().out
+
+
+def test_skill_split_survival_counts_repeated_lines(tmp_path, capsys):
+    """Two identical old lines need two copies; one surviving copy leaves one missing."""
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Demo\n\n- Run it again.\n\n## Later\n\n- Run it again.\n",
+                                    encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+
+    (skill / "references").mkdir()
+    (skill / "SKILL.md").write_text("# Demo\n\n- Run it again.\n", encoding="utf-8")
+    (skill / "references" / "later.md").write_text("## Later\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 1
+    assert "1 missing of 4 non-blank lines" in capsys.readouterr().out
+
+    (skill / "references" / "later.md").write_text("## Later\n\n- Run it again.\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 0
+
+
 # --- transcript-sync-replay ---------------------------------------------------
 
 def test_transcript_sync_replay_same_lib_is_byte_identical(tmp_path, capsys):
