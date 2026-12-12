@@ -643,8 +643,8 @@ test executes whatever that code used to stop.
   script's last line:
 
   ```bash
-  orig=$(mktemp "${TMPDIR:-/tmp}/mutant.XXXXXX") || exit 1
-  cp f "$orig" || exit 1
+  orig=$(mktemp "$(dirname f)/.mutant-backup.XXXXXX") || exit 1
+  cp -p f "$orig" || exit 1
   trap 'mv "$orig" f' EXIT   # set only once the copy exists
   trap 'exit 143' INT TERM   # turn timeout's TERM into a normal exit
   # mutate f, run the test
@@ -653,12 +653,13 @@ test executes whatever that code used to stop.
   A unique backup name keeps two runs, or a file already named `f.orig`,
   from overwriting each other's copy, and installing the trap after the copy
   succeeds keeps a failed copy from restoring a stale or missing backup over
-  `f`. A `SIGKILL`
+  `f`. The backup sits beside `f`, so the restore is a rename on the same
+  filesystem rather than a copy that a full disk can cut short, and `cp -p`
+  keeps `f`'s mode (`mktemp` creates the file `0600`). A `SIGKILL`
   (`timeout -k`) skips the trap, so prefer a disposable
   worktree (`git worktree add --detach <dir> HEAD`) for long lists. After
-  every run, finished or interrupted, check `git status --short` (and that
-  no `mutant.*` backup is left in `$TMPDIR`) and paste its output as the
-  evidence.
+  every run, finished or interrupted, check `git status --short` (it lists a
+  leftover `.mutant-backup.*` file) and paste its output as the evidence.
 - Run mutants alone: anything else that reads the worktree meanwhile (a
   background review, a build, a replay) sees mutated code. Keep untracked
   probe files in a separate detached worktree of the head.
