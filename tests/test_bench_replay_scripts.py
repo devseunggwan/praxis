@@ -181,6 +181,23 @@ def test_skill_split_survival_counts_repeated_lines(tmp_path, capsys):
     assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 0
 
 
+def test_skill_split_survival_reassigns_an_overlapping_match():
+    """The first old line must take the reference copy so the second keeps the spine one."""
+    old = "See [guide](../g.md) and [A](#a).\nSee [guide](../../g.md) and [A](#a).\n"
+    spine = "See [guide](../../g.md) and [A](#a).\n"
+    reference = "See [guide](../../g.md) and [A](../SKILL.md#a).\n"
+    assert survival.missing_lines(old, [spine, reference]) == ([], 2)
+    missing, total = survival.missing_lines(old, [spine])
+    assert (len(missing), total) == (1, 2)  # one copy cannot answer for both
+
+
+def test_skill_split_survival_many_anchors_on_a_line_stay_linear():
+    """25 anchors on one line would be 2**25 spellings if every mix were listed."""
+    line = "[x](#a)" * 25
+    moved = "".join("[x](#a)" if i % 2 else "[x](../SKILL.md#a)" for i in range(25))
+    assert survival.missing_lines(line + "\n", [moved]) == ([], 1)
+
+
 # --- transcript-sync-replay ---------------------------------------------------
 
 def test_transcript_sync_replay_same_lib_is_byte_identical(tmp_path, capsys):
