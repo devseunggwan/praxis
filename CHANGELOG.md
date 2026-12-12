@@ -5,6 +5,66 @@ All notable changes to praxis are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.25.0](https://github.com/devseunggwan/praxis/compare/v7.24.1...v7.25.0) (2026-12-10)
+
+
+### Added
+
+* **cross-boundary:** clear confirmed own-org private writes ([#1764](https://github.com/devseunggwan/praxis/issues/1764)) ([0e768a2](https://github.com/devseunggwan/praxis/commit/0e768a241cf9413d5273e7a90c087d9b78fe9834))
+* **merge-gate:** gate merges on perf-leak-review ([#1668](https://github.com/devseunggwan/praxis/issues/1668)) ([8a3632a](https://github.com/devseunggwan/praxis/commit/8a3632a92ff094a70de4ebde2e41c4f6c71d0a8c)), closes [#1667](https://github.com/devseunggwan/praxis/issues/1667)
+* **perf-leak-review:** add C6 LLM context class ([#1675](https://github.com/devseunggwan/praxis/issues/1675)) ([5caacf0](https://github.com/devseunggwan/praxis/commit/5caacf08fb5cd6c3fd91b9c1c32a7e35e0ef6c0d))
+* **perf-leak-review:** add record_review.py run --pr ([#1680](https://github.com/devseunggwan/praxis/issues/1680)) ([49448de](https://github.com/devseunggwan/praxis/commit/49448de19b69d75a14ec4b3e020dabade55761ab))
+
+
+### Fixed
+
+* **approval-premise:** quiet all-local loops ([#1763](https://github.com/devseunggwan/praxis/issues/1763)) ([f255ef7](https://github.com/devseunggwan/praxis/commit/f255ef787b22a3e040fb58d7c2bb693543e95e39))
+* **hermes:** read tool results with notes appended ([#1682](https://github.com/devseunggwan/praxis/issues/1682)) ([31f8891](https://github.com/devseunggwan/praxis/commit/31f889139869563fd81abe5880a04518d7c54b07))
+* **manifest:** re-audit hooks past review_by ([#1684](https://github.com/devseunggwan/praxis/issues/1684)) ([97fbc87](https://github.com/devseunggwan/praxis/commit/97fbc872615f095f03c8562c56e867fbeac532a4))
+* **merge-gate:** find failed merges past tail ([#1766](https://github.com/devseunggwan/praxis/issues/1766)) ([d910c04](https://github.com/devseunggwan/praxis/commit/d910c04bb574bc964c01c7ba3b1014ad3827542d)), closes [#1765](https://github.com/devseunggwan/praxis/issues/1765)
+* **perf-leak-review:** drop tests from reads ([#1757](https://github.com/devseunggwan/praxis/issues/1757)) ([48369ad](https://github.com/devseunggwan/praxis/commit/48369ade13d018fe5399f490fb67f3f310e75c72))
+* **perf-leak-review:** record PRs past the 300-file diff cap ([#1718](https://github.com/devseunggwan/praxis/issues/1718)) ([1241418](https://github.com/devseunggwan/praxis/commit/124141800730b6d570dd874a747bc7f9278b07ba))
+* **perf-leak-review:** run reviewer in default ([#1760](https://github.com/devseunggwan/praxis/issues/1760)) ([709aedd](https://github.com/devseunggwan/praxis/commit/709aeddc00aec6dc0d6fabc7a3065aff9caec786))
+* **worktree-merge-cleanup:** bulk classify ([#1721](https://github.com/devseunggwan/praxis/issues/1721)) ([21ec527](https://github.com/devseunggwan/praxis/commit/21ec5273cb33a27cb89954e554a91a000b060546)), closes [#1693](https://github.com/devseunggwan/praxis/issues/1693)
+* **worktree-merge-cleanup:** remove the head worktree before merging ([#1719](https://github.com/devseunggwan/praxis/issues/1719)) ([f159e08](https://github.com/devseunggwan/praxis/commit/f159e08256068fc8a5cd54ee76122323d7921872)), closes [#1691](https://github.com/devseunggwan/praxis/issues/1691)
+
+
+### Changed
+
+* add contributor notes and bench scripts ([#1678](https://github.com/devseunggwan/praxis/issues/1678)) ([4147d7a](https://github.com/devseunggwan/praxis/commit/4147d7a1370a827742c11c9e75732bc5c44c51a5)), closes [#1677](https://github.com/devseunggwan/praxis/issues/1677)
+* **codex-review-wrap:** cap 5j rounds on Hermes ([#1690](https://github.com/devseunggwan/praxis/issues/1690)) ([0c0c74f](https://github.com/devseunggwan/praxis/commit/0c0c74f9e3e440df54675ca9dcc710064f3966d8))
+* **merge-briefing:** approval on a moved state ([#1728](https://github.com/devseunggwan/praxis/issues/1728)) ([9bef89a](https://github.com/devseunggwan/praxis/commit/9bef89aeb5495f6efb3524f94385ab76e472c433)), closes [#1695](https://github.com/devseunggwan/praxis/issues/1695)
+* **merge-briefing:** base before perf-leak run ([#1727](https://github.com/devseunggwan/praxis/issues/1727)) ([eb430b9](https://github.com/devseunggwan/praxis/commit/eb430b9237d19c2499921eb85f8d97650ee9eccb)), closes [#1694](https://github.com/devseunggwan/praxis/issues/1694)
+* **merge-briefing:** grade test-only rows mock ([#1731](https://github.com/devseunggwan/praxis/issues/1731)) ([e02751b](https://github.com/devseunggwan/praxis/commit/e02751b96da369e589a0665805c6e1526b1308a4)), closes [#1699](https://github.com/devseunggwan/praxis/issues/1699)
+* **merge-briefing:** name the deploy in part 4 ([#1730](https://github.com/devseunggwan/praxis/issues/1730)) ([cf6953b](https://github.com/devseunggwan/praxis/commit/cf6953b432b9bcb7c039bbe80b4aaccb9768db07)), closes [#1698](https://github.com/devseunggwan/praxis/issues/1698)
+* **merge-briefing:** read policy before asking ([#1729](https://github.com/devseunggwan/praxis/issues/1729)) ([c8f1ddd](https://github.com/devseunggwan/praxis/commit/c8f1ddd7d67807f28d1bb502aa4234b359cb1a2f)), closes [#1697](https://github.com/devseunggwan/praxis/issues/1697)
+* **merge-briefing:** turns while an ask waits ([#1732](https://github.com/devseunggwan/praxis/issues/1732)) ([aafc705](https://github.com/devseunggwan/praxis/commit/aafc705613d444056a25771911162f5c5b3fef45)), closes [#1701](https://github.com/devseunggwan/praxis/issues/1701)
+* **perf-leak-review:** guide acting on candidates ([#1738](https://github.com/devseunggwan/praxis/issues/1738)) ([4f36d71](https://github.com/devseunggwan/praxis/commit/4f36d71eea5f7fd5c24761abe178da7b80c33251))
+* **perf-leak-review:** keep the record across no-op head moves ([#1740](https://github.com/devseunggwan/praxis/issues/1740)) ([e485d6c](https://github.com/devseunggwan/praxis/commit/e485d6c724423152e2e8a6e28573b2ad69b6ff53))
+* **perf-leak-review:** name every copy of the class list ([#1733](https://github.com/devseunggwan/praxis/issues/1733)) ([9e6deac](https://github.com/devseunggwan/praxis/commit/9e6deacf2f6c288fd633db3910e880abb91bf67f))
+* **perf-leak-review:** one-shot headless reviews ([#1735](https://github.com/devseunggwan/praxis/issues/1735)) ([3d65617](https://github.com/devseunggwan/praxis/commit/3d656179b947828c678322c9e8f15190604bd24e))
+* **perf-leak-review:** require reads before empty ([#1734](https://github.com/devseunggwan/praxis/issues/1734)) ([7a65b55](https://github.com/devseunggwan/praxis/commit/7a65b55fb4b9780c5c336d1210a44043306025e5))
+* **skills:** sync accumulated live skill edits again ([#1671](https://github.com/devseunggwan/praxis/issues/1671)) ([7d89e45](https://github.com/devseunggwan/praxis/commit/7d89e451b40d3ac0a5145e2da78f254782067612)), closes [#1669](https://github.com/devseunggwan/praxis/issues/1669)
+* **stale-pr-revival:** loop for a moving base ([#1737](https://github.com/devseunggwan/praxis/issues/1737)) ([f254c7c](https://github.com/devseunggwan/praxis/commit/f254c7cc489825b81d8a1b6b8cc2d72e13694f47)), closes [#1700](https://github.com/devseunggwan/praxis/issues/1700)
+* **stale-pr-revival:** resolve two conflict kinds ([#1736](https://github.com/devseunggwan/praxis/issues/1736)) ([a623777](https://github.com/devseunggwan/praxis/commit/a623777fae1c1863eb8ed31739273edb04be9d96))
+* **surface-enumeration:** narrowing changes ([#1747](https://github.com/devseunggwan/praxis/issues/1747)) ([57c93d1](https://github.com/devseunggwan/praxis/commit/57c93d1ad782399787d608bef48af8a23d488caf)), closes [#1709](https://github.com/devseunggwan/praxis/issues/1709)
+* **surface-enumeration:** risky regex shapes ([#1750](https://github.com/devseunggwan/praxis/issues/1750)) ([0519cc0](https://github.com/devseunggwan/praxis/commit/0519cc04b8346b5965fcbbd466a9725290c25851)), closes [#1712](https://github.com/devseunggwan/praxis/issues/1712)
+* **surface-enumeration:** shared case table ([#1748](https://github.com/devseunggwan/praxis/issues/1748)) ([0bcc5e1](https://github.com/devseunggwan/praxis/commit/0bcc5e1acf873cf25c90c559786eca9f5d59fb75)), closes [#1710](https://github.com/devseunggwan/praxis/issues/1710)
+* **surface-enumeration:** stop word-order chase ([#1749](https://github.com/devseunggwan/praxis/issues/1749)) ([bcb67cb](https://github.com/devseunggwan/praxis/commit/bcb67cb5154c36a1216308b5b60458bf338167df)), closes [#1711](https://github.com/devseunggwan/praxis/issues/1711)
+* **test-suite-consolidation:** grade mutant rows ([#1744](https://github.com/devseunggwan/praxis/issues/1744)) ([845c215](https://github.com/devseunggwan/praxis/commit/845c215d6e885ceb9f734d76c32e32ec3de1c2d0)), closes [#1706](https://github.com/devseunggwan/praxis/issues/1706)
+* **test-suite-consolidation:** identical bodies ([#1743](https://github.com/devseunggwan/praxis/issues/1743)) ([1bd71fe](https://github.com/devseunggwan/praxis/commit/1bd71fe550da6e7d9327c90930adb62d533f69cd)), closes [#1705](https://github.com/devseunggwan/praxis/issues/1705)
+* **test-suite-consolidation:** importlib orphans ([#1739](https://github.com/devseunggwan/praxis/issues/1739)) ([3210788](https://github.com/devseunggwan/praxis/commit/3210788ada9933a39e731df82ce10a5dadbd533f)), closes [#1702](https://github.com/devseunggwan/praxis/issues/1702)
+* **test-suite-consolidation:** never-run checks ([#1741](https://github.com/devseunggwan/praxis/issues/1741)) ([11b1123](https://github.com/devseunggwan/praxis/commit/11b1123dcba2948bf9559abb1cd54f9c219ee0f7))
+* **test-suite-consolidation:** vacuous lock tests ([#1742](https://github.com/devseunggwan/praxis/issues/1742)) ([101be8e](https://github.com/devseunggwan/praxis/commit/101be8ee68a09b20d6b0270669836d8bcb3b280b))
+* **test-suite-speedup:** A/B after base moves ([#1745](https://github.com/devseunggwan/praxis/issues/1745)) ([d7f638b](https://github.com/devseunggwan/praxis/commit/d7f638ba1cb9e94e1959e57f74e7903ac8b0108f))
+* **test-suite-speedup:** mutant run restore trap ([#1746](https://github.com/devseunggwan/praxis/issues/1746)) ([b32ed04](https://github.com/devseunggwan/praxis/commit/b32ed042ae6c603c8ef9915fb1dc77edde64bbcd)), closes [#1708](https://github.com/devseunggwan/praxis/issues/1708)
+* **upstream-bug-report:** cite source line ([#1753](https://github.com/devseunggwan/praxis/issues/1753)) ([7e4d877](https://github.com/devseunggwan/praxis/commit/7e4d877aa3c4018e7e4e81ec5c071fb579b1b063)), closes [#1715](https://github.com/devseunggwan/praxis/issues/1715)
+* **upstream-bug-report:** comment on existing ([#1754](https://github.com/devseunggwan/praxis/issues/1754)) ([38676f2](https://github.com/devseunggwan/praxis/commit/38676f2dfc9bc6b16af8e60718dc3f65c59fad88)), closes [#1716](https://github.com/devseunggwan/praxis/issues/1716)
+* **upstream-bug-report:** post exactly the draft ([#1755](https://github.com/devseunggwan/praxis/issues/1755)) ([a34dcea](https://github.com/devseunggwan/praxis/commit/a34dceaf6f9bb4a4def148f6750463556687ff89)), closes [#1717](https://github.com/devseunggwan/praxis/issues/1717)
+* **upstream-bug-report:** run repro verbatim ([#1752](https://github.com/devseunggwan/praxis/issues/1752)) ([014405a](https://github.com/devseunggwan/praxis/commit/014405a6f40f3131a5f46c890922dc7c2de88ca3)), closes [#1714](https://github.com/devseunggwan/praxis/issues/1714)
+* **upstream-bug-report:** triage before blaming ([#1751](https://github.com/devseunggwan/praxis/issues/1751)) ([8a7a811](https://github.com/devseunggwan/praxis/commit/8a7a8119a458445cf922e72074fad97addf86e80)), closes [#1713](https://github.com/devseunggwan/praxis/issues/1713)
+* **worktree-merge-cleanup:** no-force submodule ([#1720](https://github.com/devseunggwan/praxis/issues/1720)) ([a544eaf](https://github.com/devseunggwan/praxis/commit/a544eafb6a6b5acb2cd61fcf550a9426d62ebceb)), closes [#1692](https://github.com/devseunggwan/praxis/issues/1692)
+
 ## [7.24.1](https://github.com/devseunggwan/praxis/compare/v7.24.0...v7.24.1) (2026-11-24)
 
 
