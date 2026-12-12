@@ -143,6 +143,61 @@ def test_skill_split_survival_accepts_an_anchor_rewritten_to_the_spine(tmp_path,
     assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 1
 
 
+def test_skill_split_survival_judges_each_anchor_on_a_line(tmp_path, capsys):
+    """One anchor moved with its heading, the other's heading stayed in the spine."""
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Demo\n\n## Recovery\n\n## Detail\n\n"
+                                    "See [Recovery](#recovery) and [Detail](#detail).\n", encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+
+    (skill / "references").mkdir()
+    (skill / "SKILL.md").write_text("# Demo\n\n## Recovery\n", encoding="utf-8")
+    (skill / "references" / "d.md").write_text(
+        "## Detail\n\nSee [Recovery](../SKILL.md#recovery) and [Detail](#detail).\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 0
+    assert "0 missing of 4 non-blank lines" in capsys.readouterr().out
+
+
+def test_skill_split_survival_counts_repeated_lines(tmp_path, capsys):
+    """Two identical old lines need two copies; one surviving copy leaves one missing."""
+    skill = tmp_path / "skills" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Demo\n\n- Run it again.\n\n## Later\n\n- Run it again.\n",
+                                    encoding="utf-8")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x")
+
+    (skill / "references").mkdir()
+    (skill / "SKILL.md").write_text("# Demo\n\n- Run it again.\n", encoding="utf-8")
+    (skill / "references" / "later.md").write_text("## Later\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 1
+    assert "1 missing of 4 non-blank lines" in capsys.readouterr().out
+
+    (skill / "references" / "later.md").write_text("## Later\n\n- Run it again.\n", encoding="utf-8")
+    assert survival.main(["skills/demo", "--root", str(tmp_path)]) == 0
+
+
+def test_skill_split_survival_reassigns_an_overlapping_match():
+    """The first old line must take the reference copy so the second keeps the spine one."""
+    old = "See [guide](../g.md) and [A](#a).\nSee [guide](../../g.md) and [A](#a).\n"
+    spine = "See [guide](../../g.md) and [A](#a).\n"
+    reference = "See [guide](../../g.md) and [A](../SKILL.md#a).\n"
+    assert survival.missing_lines(old, [spine, reference]) == ([], 2)
+    missing, total = survival.missing_lines(old, [spine])
+    assert (len(missing), total) == (1, 2)  # one copy cannot answer for both
+
+
+def test_skill_split_survival_many_anchors_on_a_line_stay_linear():
+    """25 anchors on one line would be 2**25 spellings if every mix were listed."""
+    line = "[x](#a)" * 25
+    moved = "".join("[x](#a)" if i % 2 else "[x](../SKILL.md#a)" for i in range(25))
+    assert survival.missing_lines(line + "\n", [moved]) == ([], 1)
+
+
 # --- transcript-sync-replay ---------------------------------------------------
 
 def test_transcript_sync_replay_same_lib_is_byte_identical(tmp_path, capsys):
@@ -191,6 +246,16 @@ def test_transcript_sync_replay_rejects_bad_input(tmp_path):
     lib = _REPO / "hooks" / "_lib"
     assert sync_replay.main([str(tmp_path), str(lib), str(tmp_path / "x.db")]) == 2
     assert sync_replay.main([str(lib), str(lib), str(tmp_path / "missing.db")]) == 2
+
+
+def test_transcript_sync_replay_rejects_a_bad_last_env(tmp_path, monkeypatch, capsys):
+    """A non-numeric $LAST is an argparse usage error (exit 2), not a ValueError traceback."""
+    monkeypatch.setenv("LAST", "many")
+    lib = _REPO / "hooks" / "_lib"
+    with pytest.raises(SystemExit) as exc:
+        sync_replay.main([str(lib), str(lib), str(tmp_path / "x.db")])
+    assert exc.value.code == 2
+    assert "--last" in capsys.readouterr().err
 
 
 # --- bridge-latency-bench -----------------------------------------------------
@@ -298,6 +363,15 @@ def test_bridge_merge_replay_fails_when_the_bridge_crashes(tmp_path, capsys):
         captured = capsys.readouterr()
         assert "action:" not in captured.out
         assert "bridge failed" in captured.err
+
+
+def test_bridge_merge_replay_reports_an_interpreter_it_cannot_launch(tmp_path, capsys):
+    scenario = tmp_path / "scenario.json"
+    scenario.write_text(json.dumps({"rows": [["user", "merge it"]],
+                                    "command": "gh pr merge 1 --repo o/r --squash"}), encoding="utf-8")
+    missing = tmp_path / "no-such-python"
+    assert merge_replay.main([str(scenario), "--python", str(missing)]) == 2
+    assert f"cannot run {missing}" in capsys.readouterr().err
 
 
 # --- merge-gate-byte-identity -------------------------------------------------

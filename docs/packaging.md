@@ -88,6 +88,8 @@ HOME=$REMOTE timeout 180 gemini extensions install <repo-url> --ref <branch> --c
 for GH in "$LOCAL" "$REMOTE"; do
   HOME=$GH timeout 120 gemini skills list --all > "$GH/skills.log" 2>&1
   grep -c 'Location: .*/extensions/praxis/skills/' "$GH/skills.log"
+  # skills only: this must fail in each home
+  ls "$GH/.gemini/extensions/praxis/hooks/hooks.json" 2>&1 && echo "hooks.json FOUND in $GH"
 done
 ls skills/*/SKILL.md | wc -l   # each count above must match this one
 ```
@@ -98,9 +100,10 @@ ls skills/*/SKILL.md | wc -l   # each count above must match this one
   `[Enabled]`: Gemini lists its own built-in skills too. Compare against
   `skills/*/SKILL.md`, not `skills/*/`, since some directories hold no
   SKILL.md.
-- In both homes, `ls "$GH/.gemini/extensions/praxis/hooks/hooks.json"` must
-  fail (the skills-only claim), and the installed `gemini-extension.json`
-  must show the overridden description.
+- The `hooks.json` check runs inside the loop so it reads both homes; a
+  check after the loop sees only the last value of `$GH`. A `FOUND` line
+  breaks the skills-only claim. The installed `gemini-extension.json` must
+  also show the overridden description in both homes.
 - **The gallery command without `--ref` installs the latest GitHub release,
   not the default branch.** A packaging fix reaches gallery users only once
   the release PR is merged and the release published. Say so in the PR body

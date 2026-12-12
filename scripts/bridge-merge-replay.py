@@ -200,8 +200,12 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ, HERMES_HOME=str(home), PRAXIS_HOME=str(home / "praxis"))
     payload = {"hook_event_name": "pre_tool_call", "tool_name": "terminal", "tool_input": {"command": command},
                "session_id": sid, "cwd": str(home), "extra": {"tool_call_id": call_id}}
-    proc = subprocess.run([a.python, str(bridge)], input=json.dumps(payload), capture_output=True,
-                          text=True, env=env, cwd=str(home), timeout=90)
+    try:
+        proc = subprocess.run([a.python, str(bridge)], input=json.dumps(payload), capture_output=True,
+                              text=True, env=env, cwd=str(home), timeout=90)
+    except OSError as exc:  # an interpreter that cannot be launched
+        print(f"error: cannot run {a.python}: {exc}", file=sys.stderr)
+        return 2
     # A working bridge always prints one JSON line; Hermes turns a crash into a block.
     if proc.returncode != 0 or not proc.stdout.strip():
         print(f"error: bridge failed (rc={proc.returncode}): {proc.stderr.strip()[-300:]!r}",
