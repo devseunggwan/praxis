@@ -62,13 +62,30 @@ def _groups(event: str, tool: Optional[str]) -> List[Optional[str]]:
 
 
 def _run(event: str, matcher: Optional[str], payload: dict) -> Tuple[int, str, str, List[Tuple[str, str]]]:
-    """-> (rc, stdout, stderr, `(gate, reason)` of every member that asked)."""
+    """-> (rc, stdout, stderr, `(gate, reason)` of every member that asked).
+
+    On a deny, stderr leads with the denying gate's own text: the group writes
+    it last, after the advisories of the members before it, and a block
+    message cut to length would otherwise show only those advisories.
+    """
     out, err = io.StringIO(), io.StringIO()
     asked_by: List[Tuple[str, str]] = []
+    denied_by: List[Tuple[str, str]] = []
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        rc = run_group(event, matcher, json.dumps(payload), _hermes.HOST_ID, asked_by=asked_by)
+        rc = run_group(event, matcher, json.dumps(payload), _hermes.HOST_ID,
+                       asked_by=asked_by, denied_by=denied_by)
     asks = [(name, _hermes.parse_decision(so)[1] or "requires confirmation") for name, so in asked_by]
-    return rc, out.getvalue(), err.getvalue(), asks
+    return rc, out.getvalue(), _deny_first(err.getvalue(), denied_by), asks
+
+
+def _deny_first(err: str, denied_by: List[Tuple[str, str]]) -> str:
+    if not denied_by:
+        return err
+    name, deny_err = denied_by[0]
+    head, _sep, tail = err.rpartition(deny_err) if deny_err else (err, "", "")
+    others = (head + tail).strip()
+    deny_text = deny_err.strip() or f"Blocked by praxis gate {name}."
+    return deny_text + ("\n\n" + others if others else "")
 
 
 def _transcript(session_id: str) -> str:

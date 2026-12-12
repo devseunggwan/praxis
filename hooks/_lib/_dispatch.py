@@ -487,6 +487,7 @@ def run_group(
     host: Optional[str] = None,
     if_pattern: Optional[str] = None,
     asked_by: Optional[list[tuple[str, str]]] = None,
+    denied_by: Optional[list[tuple[str, str]]] = None,
 ) -> int:
     """Run the whole (event, matcher) group; emit one decision; return its exit code.
 
@@ -495,6 +496,11 @@ def run_group(
     and names no member; a host that keys its own approval memory per gate
     (Hermes) needs every gate that asked, or a later gate's ask would be
     approved under an earlier gate's key.
+
+    `denied_by`, when given, receives `(member name, stderr)` of the member
+    whose PreToolUse deny ended the group. The group's stderr puts the
+    advisories of earlier members first, so a host that shortens it to a
+    message needs the deny text on its own to keep it.
 
     The transcript turn memo (issue #1281) is enabled for exactly this call:
     members that read the current turn share one parse, and the memo is
@@ -513,7 +519,7 @@ def run_group(
             pass
     try:
         set_member_host(host)
-        return _run_group(event, matcher, payload_raw, host, if_pattern, asked_by)
+        return _run_group(event, matcher, payload_raw, host, if_pattern, asked_by, denied_by)
     finally:
         set_member_host(None)
         if _transcript is not None:
@@ -530,6 +536,7 @@ def _run_group(
     host: Optional[str] = None,
     if_pattern: Optional[str] = None,
     asked_by: Optional[list[tuple[str, str]]] = None,
+    denied_by: Optional[list[tuple[str, str]]] = None,
 ) -> int:
     # Mark this process as the dispatcher so the fail_open-level coarse recorder
     # (issue #710 coverage expansion) skips the Bash-group members run below —
@@ -638,6 +645,8 @@ def _run_group(
             if is_pretooluse:
                 if member_so:
                     sys.stdout.write(member_so)
+                if denied_by is not None:
+                    denied_by.append((name, member_se))
                 return 2
             if blocking_stdout is None:
                 blocking_stdout = member_so
