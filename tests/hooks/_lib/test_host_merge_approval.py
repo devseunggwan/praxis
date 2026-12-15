@@ -150,17 +150,55 @@ def test_record_that_does_not_match_the_merge_is_refused(env, tmp_path, record, 
 @pytest.mark.parametrize("stdout, code, why", [
     (None, 3, "exited 3"),
     (json.dumps({"approved": False, "reason": "stale-head\nx"}), 1, "exited 1 (reason: stale-head x)"),
-    ("not json", 0, "not one JSON object"),
-    ("[1, 2]", 0, "not one JSON object"),
-    (json.dumps(_record()) + "\n" + json.dumps(_record()), 0, "not one JSON object"),
     (json.dumps({**_record(), "approved_at": float("nan")}), 0, "in the future"),
 ])
 def test_provider_failure_is_refused(env, tmp_path, stdout, code, why):
+    """A provider that answered, even with a crash exit, keeps the prompt."""
     _provider(env, stdout=stdout, code=code)
     out = _both(env, _transcript(tmp_path))
     assert _decision(out["briefing"]) == "deny"
     assert _decision(out["approval"]) == "ask"
     assert why in out["briefing"]
+
+
+_RETRY = "run the same command again in a moment"
+
+
+@pytest.mark.parametrize("order", [(PRE_MERGE, MOMENTUM), (MOMENTUM, PRE_MERGE)],
+                         ids=["manifest-order", "reverse-order"])
+@pytest.mark.parametrize("stdout", [
+    "not json",
+    "[1, 2]",
+    json.dumps(_record()) + "\n" + json.dumps(_record()),
+    "",
+])
+def test_unreadable_answer_denies_with_a_retry_instead_of_asking(env, tmp_path, stdout, order):
+    """Exit 0 with output that is not one JSON object is no answer: the
+    prompt it would raise may have nobody watching, so both gates deny and
+    say to retry, from one provider call."""
+    _provider(env, stdout=stdout)
+    out = _both(env, _transcript(tmp_path), order=order)
+    for text in out.values():
+        assert _decision(text) == "deny"
+        assert "gave no answer (the provider output is not one JSON object)" in text
+        assert _RETRY in text
+    assert len(_calls(env)) == 1
+
+
+def test_provider_that_cannot_be_run_denies_with_a_retry(env, tmp_path):
+    """An executable whose interpreter is missing raises OSError on exec."""
+    Path(env["PRAXIS_MERGE_APPROVAL_PROVIDER"]).write_text("#!/nonexistent/interpreter\n")
+    out = _both(env, _transcript(tmp_path))
+    for text in out.values():
+        assert _decision(text) == "deny"
+        assert "the provider could not be run" in text and _RETRY in text
+
+
+def test_briefing_deny_leads_with_the_retry_when_unanswered(env, tmp_path):
+    _provider(env, stdout="not json")
+    text = json.loads(_run(MOMENTUM, env, _transcript(tmp_path)))
+    reason = text["hookSpecificOutput"]["permissionDecisionReason"]
+    assert reason.startswith("host approval provider gave no answer")
 
 
 @pytest.mark.parametrize("command, why", [
@@ -472,6 +510,7 @@ def test_provider_timeout_is_refused(env, tmp_path, monkeypatch):
     decision = _decide_in_process(env)(session_id="s1", tool_use_id="t1",
                                        transcript=_transcript(tmp_path))
     assert not decision.released and "did not answer within 0.5 s" in decision.detail
+    assert decision.unanswered and _RETRY in decision.note()
 
 
 def test_short_hook_budget_is_refused_without_calling(env, tmp_path, monkeypatch):
@@ -483,6 +522,7 @@ def test_short_hook_budget_is_refused_without_calling(env, tmp_path, monkeypatch
     monkeypatch.setattr(_hook_runtime, "_MEMBER_DEADLINE", time.monotonic() + 0.2)
     decision = _decide_in_process(env)(session_id="s1", tool_use_id="t1", transcript=transcript)
     assert not decision.released and "too little hook time" in decision.detail
+    assert decision.unanswered
     assert _calls(env) == []
 
 
@@ -496,6 +536,7 @@ def test_unlocked_state_never_releases(env, tmp_path, monkeypatch):
     decision = _decide_in_process(env)(session_id="s1", tool_use_id="t1",
                                        transcript=_transcript(tmp_path))
     assert not decision.released and "lock was not acquired" in decision.detail
+    assert not decision.unanswered, "a praxis-side lock miss is not the provider's silence"
     assert _calls(env) == []
 
 
@@ -508,3 +549,71 @@ def test_refusal_is_recorded_once_per_call(env, tmp_path):
     _provider(env)
     assert _decision(_run(MOMENTUM, env, transcript)) == "deny"
     assert len(_calls(env)) == 1
+
+
+def test_no_answer_is_recorded_once_per_call(env, tmp_path):
+    """The second gate reads the first gate's no-answer too, so it neither
+    asks the provider again nor falls back to the prompt."""
+    _provider(env, stdout="not json")
+    transcript = _transcript(tmp_path)
+    assert _decision(_run(PRE_MERGE, env, transcript)) == "deny"
+    _provider(env)
+    second = _run(MOMENTUM, env, transcript)
+    assert _decision(second) == "deny" and _RETRY in second
+    assert len(_calls(env)) == 1
+
+
+def test_retry_after_no_answer_releases_and_then_spends(env, tmp_path):
+    """The provider stays silent on the first call; the retry, a new tool
+    call, asks it again and the same approval releases once."""
+    transcript = _transcript(tmp_path)
+    _provider(env, stdout="")
+    assert _decision(_run(PRE_MERGE, env, transcript, tool_use_id="t1")) == "deny"
+    _provider(env)
+    assert _decision(_run(PRE_MERGE, env, transcript, tool_use_id="t2")) is None
+    assert _decision(_run(MOMENTUM, env, transcript, tool_use_id="t2")) is None
+    again = _run(MOMENTUM, env, transcript, tool_use_id="t3")
+    assert _decision(again) == "deny" and "already released another merge" in again
+    assert len(_calls(env)) == 3
+
+
+def _approval_in_process(env: dict, transcript: Path, tool_use_id: str) -> str:
+    """The approval gate's `main()` in this process, so a patched provider
+    timeout reaches it; its stdout."""
+    import io
+    from contextlib import redirect_stdout
+    gate = _load_impl(PRE_MERGE, f"pre_merge_{tool_use_id}")
+    payload = {"tool_name": "Bash", "tool_input": {"command": MERGE},
+               "transcript_path": str(transcript), "session_id": "s1",
+               "tool_use_id": tool_use_id, "hook_event_name": "PreToolUse"}
+    out = io.StringIO()
+    saved = sys.stdin
+    sys.stdin = io.StringIO(json.dumps(payload))
+    try:
+        with _environ(env), redirect_stdout(out):
+            getattr(gate.main, "__wrapped__", gate.main)()
+    finally:
+        sys.stdin = saved
+    return out.getvalue()
+
+
+def test_retry_after_a_timeout_frees_the_ref_a_failed_merge_spent(env, tmp_path, monkeypatch):
+    """The 2nd call of a merge whose 1st call released the approval and was
+    then blocked by a sibling hook: the provider times out on the 2nd call,
+    which is denied with a retry rather than an approval prompt; the 3rd call
+    finds the 1st call failed, frees the ref and releases; a 4th is refused."""
+    _provider(env)
+    assert _decision(_run(MOMENTUM, env, _transcript(tmp_path), tool_use_id="m1")) is None
+    later = _transcript(tmp_path, "momentum-merge-host-relayed-failed-merge.jsonl")
+
+    monkeypatch.setattr(host, "PROVIDER_TIMEOUT_SEC", 0.5)
+    _provider(env, sleep=3)
+    timed_out = _approval_in_process(env, later, "t2")
+    assert _decision(timed_out) == "deny"
+    assert "did not answer within 0.5 s" in timed_out and _RETRY in timed_out
+
+    _provider(env)
+    assert _decision(_approval_in_process(env, later, "t3")) is None
+    assert _decision(_run(MOMENTUM, env, later, tool_use_id="t3")) is None
+    fourth = _run(MOMENTUM, env, later, tool_use_id="t4")
+    assert _decision(fourth) == "deny" and "already released another merge" in fourth

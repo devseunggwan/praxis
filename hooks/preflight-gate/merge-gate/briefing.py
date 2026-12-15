@@ -2455,6 +2455,9 @@ def _merge_escalation_reason(payload: dict) -> str | None:
     decision = host_merge_decision(payload)
     if decision.released:
         return None
+    if decision.unanswered:
+        # A retry can release it, so that leads; rewriting the briefing cannot.
+        return f"{decision.note()}\n{reason}"
     return f"{reason}\n{decision.note()}"
 
 

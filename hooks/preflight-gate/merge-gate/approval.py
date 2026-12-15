@@ -154,17 +154,17 @@ def chat_approved(payload: dict) -> bool:
         return False
 
 
-def host_approval(payload: dict) -> tuple[bool, str]:
-    """(released, note) from the host approval provider, decided by the same
-    function the briefing check uses, so the provider is asked and the
-    approval spent once per tool call. Only called when the host set
+def host_approval(payload: dict) -> tuple[bool, str, bool]:
+    """(released, note, unanswered) from the host approval provider, decided
+    by the same function the briefing check uses, so the provider is asked and
+    the approval spent once per tool call. Only called when the host set
     `PRAXIS_MERGE_APPROVAL_PROVIDER`. Any failure keeps the prompt.
     """
     try:
         decision = _briefing().host_merge_decision(payload)
-        return bool(decision.released), str(decision.note())
+        return bool(decision.released), str(decision.note()), decision.unanswered is True
     except Exception as exc:
-        return False, f"host approval provider: check failed ({type(exc).__name__})"
+        return False, f"host approval provider: check failed ({type(exc).__name__})", False
 
 
 def main() -> int:
@@ -191,8 +191,20 @@ def main() -> int:
     # a provider in the hook environment; unset, this block never runs.
     note = ""
     if os.environ.get(HOST_PROVIDER_ENV):
-        released, note = host_approval(payload)
+        released, note, unanswered = host_approval(payload)
         if released:
+            return 0
+        # The human answers in the host's channel; a prompt here may have
+        # nobody watching it, so a provider that gave no answer gets a retry.
+        if unanswered:
+            emit_decision("deny", format_block(
+                rule_name="gh pr merge approval",
+                why=note,
+                correct_path="run the same command again in a moment; the provider "
+                    "is asked again and releases the merge if the human approved it",
+                bypass_env=None,
+                reference="hooks/preflight-gate/merge-gate/spec.md → Host approval provider",
+            ))
             return 0
         note = "\n" + note
 
