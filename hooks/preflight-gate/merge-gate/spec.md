@@ -299,7 +299,9 @@ provider before the prompt, through `host_merge_decision(payload)` in
 `hooks/preflight-gate/merge-gate/briefing.py`, the function the
 briefing gate uses (contract, checks and the one-approval-one-merge rule:
 that hook's spec → *Host approval provider*). A release skips the prompt; a
-refusal keeps it and appends the provider's reason. Under Hermes the prompt
+refusal keeps it and appends the provider's reason; no answer from the provider
+(timeout, exec failure, unreadable output) is a deny telling the agent to run
+the same command again, not a prompt. Under Hermes the prompt
 is the desktop approval dialog, so a human who already answered in the host's
 own channel is not asked again.
 
@@ -1291,11 +1293,22 @@ releases only when all of these hold:
   replayed);
 - `ref` has not released another merge.
 
-Any other outcome (non-zero exit, timeout, output that is not one JSON object,
-a mismatch) keeps the deny and appends one line naming the reason:
+Any other outcome (non-zero exit, output that names no approval, a mismatch)
+keeps the deny and appends one line naming the reason:
 `host approval provider did not release this merge: <reason>`. When a
 provider that exits non-zero prints a JSON object with a string `reason`, that
 reason is quoted too, cut to 200 printable characters.
+
+**No answer is not a refusal (issue #1771).** When the provider gives no answer
+at all (it times out, cannot be run, is not started because too little hook
+time is left, or exits 0 with output that is not one JSON object), nothing was
+decided. Both checks then deny with `host approval provider gave no answer
+(<reason>) … run the same command again in a moment`, the approval check
+included, instead of its prompt: the host collects the human's answer in its
+own channel, and the prompt in an unattended session is clicked blindly or
+left hanging. The retry is a new tool call, so the provider is asked again,
+and a ref spent by an earlier call that failed is freed as below. A provider
+that exits non-zero has answered and keeps the prompt.
 
 **One approval, one merge.** The release spends the ref, under `state_lock`,
 in `$PRAXIS_STATE_DIR` (default `~/.praxis/state`) `merge-approval.json`, with

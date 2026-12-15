@@ -17,10 +17,17 @@ leaves less). Exit 0 with one JSON object
     {"approved": true, "ref": "<unique per approval>", "repo": "owner/name",
      "pr": N, "briefing": "<text the human saw>", "approved_at": <epoch s>}
 
-is a candidate; anything else is a refusal whose reason the gate names.
+is a candidate; any other answer is a refusal whose reason the gate names.
 praxis still judges the candidate: repo and PR must equal the merge target,
 the briefing must pass the same item counter the transcript path uses, and the
 ref must not have released an earlier merge.
+
+No answer at all (the provider timed out, could not be run, was not started
+because too little hook time was left, or exited 0 with output that is not one
+JSON object) is not a refusal: nothing was decided, so the gates deny the call
+and tell the agent to run the same command again instead of asking the human,
+whose prompt in an unattended session is clicked blindly or left hanging.
+A provider that exits non-zero has answered.
 
 One approval releases one merge. The ref is recorded as spent, under the state
 lock, when it releases a call. It is freed again only when that call came back
@@ -74,12 +81,22 @@ STATE_WRITE_MARGIN_SEC = 0.25
 class Decision:
     released: bool
     detail: str
+    # The provider gave no answer, so nothing was decided and a retry can.
+    unanswered: bool = False
 
     def note(self) -> str:
         """One line for a gate's message."""
         if self.released:
             return f"host approval provider released this merge ({self.detail})"
+        if self.unanswered:
+            return (f"host approval provider gave no answer ({self.detail}), so the approval "
+                    f"check did not finish in time. Nothing was approved or refused: run the "
+                    f"same command again in a moment.")
         return f"host approval provider did not release this merge: {self.detail}"
+
+
+def _no_answer(detail: str) -> Decision:
+    return Decision(False, detail, unanswered=True)
 
 
 def configured() -> bool:
@@ -124,7 +141,8 @@ def decide(*, session_id: str, tool_use_id: str, repo: Optional[str], pr: Option
             return known
         decision = candidate if isinstance(candidate, Decision) else _spend(
             state, candidate, now, session_id, tool_use_id, call_failed)
-        state["calls"][key] = {"released": decision.released, "detail": decision.detail, "at": now}
+        state["calls"][key] = {"released": decision.released, "detail": decision.detail,
+                               "unanswered": decision.unanswered, "at": now}
         _save(path, state)
     return decision
 
@@ -143,22 +161,22 @@ def _ask_provider(provider: str, repo: str, pr: str, session_id: str,
     timeout = min(PROVIDER_TIMEOUT_SEC,
                   remaining_budget(PROVIDER_TIMEOUT_SEC + STATE_WRITE_MARGIN_SEC) - STATE_WRITE_MARGIN_SEC)
     if timeout < MIN_SUBPROC_BUDGET_SEC:
-        return Decision(False, "too little hook time was left to ask the provider")
+        return _no_answer("too little hook time was left to ask the provider")
     try:
         proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
                               timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
-        return Decision(False, f"the provider did not answer within {timeout:.2g} s")
+        return _no_answer(f"the provider did not answer within {timeout:.2g} s")
     except OSError as exc:
-        return Decision(False, f"the provider could not be run ({type(exc).__name__})")
+        return _no_answer(f"the provider could not be run ({type(exc).__name__})")
     if proc.returncode != 0:
         return Decision(False, f"the provider exited {proc.returncode}{_stated_reason(proc.stdout)}")
     try:
         record = json.loads(proc.stdout[:PROVIDER_OUTPUT_CAP].decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        return Decision(False, "the provider output is not one JSON object")
+        return _no_answer("the provider output is not one JSON object")
     if not isinstance(record, dict):
-        return Decision(False, "the provider output is not one JSON object")
+        return _no_answer("the provider output is not one JSON object")
     if record.get("approved") is not True:
         return Decision(False, "the provider reports no approval")
     ref = record.get("ref")
@@ -216,7 +234,8 @@ def _recorded(state: dict, key: str, now: float) -> Decision | None:
     rec = state["calls"].get(key)
     if not isinstance(rec, dict) or now - float(rec.get("at", 0)) >= CALL_RECORD_TTL_SEC:
         return None
-    return Decision(rec.get("released") is True, str(rec.get("detail", "")))
+    return Decision(rec.get("released") is True, str(rec.get("detail", "")),
+                    unanswered=rec.get("unanswered") is True)
 
 
 def _load(path: str) -> dict:
