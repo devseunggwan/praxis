@@ -297,8 +297,8 @@ def test_pre_merge_gate_keeps_the_prompt_when_the_sibling_fails(tmp_path, monkey
         raise RuntimeError("boom")
 
     monkeypatch.setattr(gate, "_briefing", broken)
-    released, note = gate.host_approval({"tool_input": {"command": MERGE}})
-    assert released is False and "check failed (RuntimeError)" in note
+    released, note, unanswered = gate.host_approval({"tool_input": {"command": MERGE}})
+    assert released is False and unanswered is False and "check failed (RuntimeError)" in note
 
 
 @pytest.mark.parametrize("path", ["provider-missing", "relative/provider"])
