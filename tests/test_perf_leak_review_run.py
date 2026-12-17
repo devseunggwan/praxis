@@ -42,7 +42,9 @@ case "$1 $2" in
              echo "$(cat "$state/url") $(cat "$state/head")$base" ;;
   "pr diff") if [ -f "$state/too_large" ]; then echo "HTTP 406: PullRequest.diff too_large" >&2; exit 1; fi
              if [ -f "$state/diff_error" ]; then cat "$state/diff_error" >&2; exit 1; fi
-             cat "$state/diff" ;;
+             cat "$state/diff"
+             # GitHub can return another rendering of the same head's diff on the next call
+             if [ -f "$state/diff_then" ]; then mv "$state/diff_then" "$state/diff"; fi ;;
   "api --hostname") cat "$state/clone_url" ;;
   *) exit 1 ;;
 esac
@@ -509,6 +511,39 @@ def test_reviewed_envelope_records_a_new_head_whose_diff_is_unchanged(env, tmp_p
     result = _recorder(env, "commit", "--pr", URL, "--envelope", str(envelope_file))
     assert result.returncode == 0, result.stderr
     assert _gate(env) == 0
+
+
+def _indexed(blobs: str, added: str = "+y = 1") -> str:
+    return (f"diff --git a/x.py b/x.py\nindex {blobs} 100644\n"
+            f"--- a/x.py\n+++ b/x.py\n@@ -0,0 +1 @@\n{added}\n")
+
+
+def _prepare_then_commit(env, tmp_path, first: str, then: str) -> subprocess.CompletedProcess[str]:
+    """`prepare` reads `first` from gh, `commit` reads `then` at the same head."""
+    (env["state"] / "diff").write_text(first)
+    (env["state"] / "diff_then").write_text(then)
+    assert _recorder(env, "prepare", "--pr", URL).returncode == 0
+    envelope_file = tmp_path / "envelope.json"
+    envelope_file.write_text(json.dumps({"repo_root": str(env["repo"]), "findings": [FINDING]}))
+    return _recorder(env, "commit", "--pr", URL, "--envelope", str(envelope_file))
+
+
+def test_commit_accepts_the_same_diff_with_other_blob_abbreviations(env, tmp_path):
+    # GitHub abbreviates `index` blob ids to 9 chars on one call and 8 on the next
+    result = _prepare_then_commit(env, tmp_path, _indexed("1a2b3c4d5..6e7f8a9b0"), _indexed("1a2b3c4d..6e7f8a9b"))
+    assert result.returncode == 0, result.stderr
+    assert _gate(env) == 0
+
+
+@pytest.mark.parametrize("then", [
+    _indexed("1a2b3c4d..6e7f8a9b", added="+y = 2"),  # a content line changed
+    _indexed("1a2b3c4d..0000000c"),  # only the blob changed, as for a binary file
+])
+def test_commit_refuses_a_diff_whose_content_changed(env, tmp_path, then):
+    result = _prepare_then_commit(env, tmp_path, _indexed("1a2b3c4d5..6e7f8a9b0"), then)
+    assert result.returncode == 1
+    assert "changed since prepare" in result.stderr
+    assert _gate(env) == 2
 
 
 def _added(path: str) -> str:
