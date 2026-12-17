@@ -10,7 +10,9 @@
 
   record_review.py commit --pr <PR URL> --envelope <file> [--in <checkout>]
       Re-read the head and the diff and refuse if either moved since
-      `prepare`; validate the envelope with validate_findings.py; write the
+      `prepare` (the diff is compared by a digest that ignores how many
+      characters GitHub kept of each `index` blob id); validate the envelope
+      with validate_findings.py; write the
       record the merge-gate `perfleak` check looks up; print one
       verification-anchor row.
 
@@ -56,6 +58,8 @@ _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg
 _TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec"})
 _TEST_NAME = re.compile(r"^(?:test_.+|conftest\.py|.+_(?:test|spec)\..+|.+\.(?:test|spec)\..+|.+Tests?\..+)$")
 _SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
+# `index <old>..<new>`: the two blob ids, each kept to its first 7 characters
+_INDEX_LINE = re.compile(r"^(index )([0-9a-f]{7})[0-9a-f]*\.\.([0-9a-f]{7})[0-9a-f]*", re.M)
 
 
 class RecordError(Exception):
@@ -119,8 +123,15 @@ def _live(pr: str, checkout: str | None = None) -> tuple[str, str, str]:
     return url, head, diff
 
 
-def _sha256(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+def _diff_digest(diff: str) -> str:
+    """sha256 of the diff with `index` blob ids cut to a fixed length.
+
+    GitHub abbreviates those ids to 8 or 9 characters on consecutive calls at
+    one head, so raw bytes cannot tell a moved diff from a re-rendered one.
+    Seven characters still change when a blob does, which for a binary file
+    is the only line that changes.
+    """
+    return hashlib.sha256(_INDEX_LINE.sub(r"\g<1>\g<2>..\g<3>", diff).encode()).hexdigest()
 
 
 def _paths(url: str, head: str) -> tuple[str, str, str]:
@@ -147,7 +158,7 @@ def _prepare(pr: str, checkout: str | None = None) -> tuple[str, str, str, str]:
     _, diff_path, pending_path = _paths(url, head)
     os.makedirs(record_dir(), exist_ok=True)
     _publish(diff_path, diff)
-    _publish(pending_path, json.dumps({"url": url, "head": head, "diff_sha256": _sha256(diff)}))
+    _publish(pending_path, json.dumps({"url": url, "head": head, "diff_sha256": _diff_digest(diff)}))
     return url, head, diff_path, diff
 
 
@@ -182,7 +193,7 @@ def commit(pr: str, envelope_path: str, reviewed_head: str | None = None, checko
     if not os.path.isfile(pending_path):
         raise RecordError(f"no `prepare` for {url} at head {head[:7]}; the head may have moved, run prepare again")
     pending = json.loads(Path(pending_path).read_text())
-    if pending.get("diff_sha256") != _sha256(diff):
+    if pending.get("diff_sha256") != _diff_digest(diff):
         raise RecordError(f"the diff of {url} changed since prepare; run prepare again")
     envelope = _envelope(envelope_path)
     _publish(record, json.dumps({
