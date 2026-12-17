@@ -10,8 +10,8 @@
 
   record_review.py commit --pr <PR URL> --envelope <file> [--in <checkout>]
       Re-read the head and the diff and refuse if either moved since
-      `prepare` (the diff is compared by a digest that ignores how many
-      characters GitHub kept of each `index` blob id); validate the envelope
+      `prepare` (an `index` line still matches when GitHub abbreviated its
+      blob ids to another length); validate the envelope
       with validate_findings.py; write the
       record the merge-gate `perfleak` check looks up; print one
       verification-anchor row.
@@ -58,8 +58,9 @@ _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg
 _TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec"})
 _TEST_NAME = re.compile(r"^(?:test_.+|conftest\.py|.+_(?:test|spec)\..+|.+\.(?:test|spec)\..+|.+Tests?\..+)$")
 _SESSION_ID = re.compile(r"^session_id:\s*(\S+)\s*$", re.M)
-# `index <old>..<new>`: the two blob ids, each kept to its first 7 characters
-_INDEX_LINE = re.compile(r"^(index )([0-9a-f]{7})[0-9a-f]*\.\.([0-9a-f]{7})[0-9a-f]*", re.M)
+# `index <old>..<new>[ <mode>]` header of one file's diff
+_INDEX_LINE = re.compile(r"index (?P<old>[0-9a-f]+)\.\.(?P<new>[0-9a-f]+)(?P<rest>(?: .*)?)")
+_MIN_ABBREV = 7  # git's default abbreviation; shorter ids are not trusted to name one blob
 
 
 class RecordError(Exception):
@@ -123,15 +124,33 @@ def _live(pr: str, checkout: str | None = None) -> tuple[str, str, str]:
     return url, head, diff
 
 
-def _diff_digest(diff: str) -> str:
-    """sha256 of the diff with `index` blob ids cut to a fixed length.
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
-    GitHub abbreviates those ids to 8 or 9 characters on consecutive calls at
-    one head, so raw bytes cannot tell a moved diff from a re-rendered one.
-    Seven characters still change when a blob does, which for a binary file
-    is the only line that changes.
+
+def _same_blob(a: str, b: str) -> bool:
+    # Two abbreviations name one blob when the shorter one starts the longer one
+    short, long = sorted((a, b), key=len)
+    return len(short) >= _MIN_ABBREV and long.startswith(short)
+
+
+def _same_line(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    ia, ib = _INDEX_LINE.fullmatch(a), _INDEX_LINE.fullmatch(b)
+    return bool(ia and ib and ia["rest"] == ib["rest"]
+                and _same_blob(ia["old"], ib["old"]) and _same_blob(ia["new"], ib["new"]))
+
+
+def _same_diff(prepared: str, live: str) -> bool:
+    """True when `live` is the prepared diff, re-rendered.
+
+    GitHub abbreviates `index` blob ids to 8 characters on one call and 9 on
+    the next at the same head, so those lines match when one id starts the
+    other. Every other line must match byte for byte.
     """
-    return hashlib.sha256(_INDEX_LINE.sub(r"\g<1>\g<2>..\g<3>", diff).encode()).hexdigest()
+    a, b = prepared.split("\n"), live.split("\n")
+    return len(a) == len(b) and all(_same_line(x, y) for x, y in zip(a, b))
 
 
 def _paths(url: str, head: str) -> tuple[str, str, str]:
@@ -158,7 +177,7 @@ def _prepare(pr: str, checkout: str | None = None) -> tuple[str, str, str, str]:
     _, diff_path, pending_path = _paths(url, head)
     os.makedirs(record_dir(), exist_ok=True)
     _publish(diff_path, diff)
-    _publish(pending_path, json.dumps({"url": url, "head": head, "diff_sha256": _diff_digest(diff)}))
+    _publish(pending_path, json.dumps({"url": url, "head": head, "diff_sha256": _sha256(diff)}))
     return url, head, diff_path, diff
 
 
@@ -189,11 +208,14 @@ def commit(pr: str, envelope_path: str, reviewed_head: str | None = None, checko
     url, head, diff = _live(pr, checkout)
     if reviewed_head is not None and head != reviewed_head:
         raise RecordError(f"{url} moved from {reviewed_head[:7]} to {head[:7]} during the review; run again")
-    record, _, pending_path = _paths(url, head)
-    if not os.path.isfile(pending_path):
+    record, diff_path, pending_path = _paths(url, head)
+    if not os.path.isfile(pending_path) or not os.path.isfile(diff_path):
         raise RecordError(f"no `prepare` for {url} at head {head[:7]}; the head may have moved, run prepare again")
     pending = json.loads(Path(pending_path).read_text())
-    if pending.get("diff_sha256") != _diff_digest(diff):
+    # bytes, not read_text: universal newlines would turn a `\r\n` the diff carries into `\n`
+    prepared = Path(diff_path).read_bytes().decode()
+    # The digest pins the file the reviewer read; the line comparison tolerates GitHub re-rendering it
+    if pending.get("diff_sha256") != _sha256(prepared) or not _same_diff(prepared, diff):
         raise RecordError(f"the diff of {url} changed since prepare; run prepare again")
     envelope = _envelope(envelope_path)
     _publish(record, json.dumps({

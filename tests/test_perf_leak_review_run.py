@@ -513,8 +513,8 @@ def test_reviewed_envelope_records_a_new_head_whose_diff_is_unchanged(env, tmp_p
     assert _gate(env) == 0
 
 
-def _indexed(blobs: str, added: str = "+y = 1") -> str:
-    return (f"diff --git a/x.py b/x.py\nindex {blobs} 100644\n"
+def _indexed(blobs: str, added: str = "+y = 1", mode: str = "100644") -> str:
+    return (f"diff --git a/x.py b/x.py\nindex {blobs} {mode}\n"
             f"--- a/x.py\n+++ b/x.py\n@@ -0,0 +1 @@\n{added}\n")
 
 
@@ -538,6 +538,8 @@ def test_commit_accepts_the_same_diff_with_other_blob_abbreviations(env, tmp_pat
 @pytest.mark.parametrize("then", [
     _indexed("1a2b3c4d..6e7f8a9b", added="+y = 2"),  # a content line changed
     _indexed("1a2b3c4d..0000000c"),  # only the blob changed, as for a binary file
+    _indexed("1a2b3c4d..6e7f8a9c"),  # another blob that shares the first 7 characters
+    _indexed("1a2b3c4d..6e7f8a9b", mode="100755"),  # the file mode changed
 ])
 def test_commit_refuses_a_diff_whose_content_changed(env, tmp_path, then):
     result = _prepare_then_commit(env, tmp_path, _indexed("1a2b3c4d5..6e7f8a9b0"), then)
