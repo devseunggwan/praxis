@@ -325,6 +325,10 @@ the time, and confirm `memory-hint`'s keyword sets match real tool-call text.
 
 ## Sunset re-audit (2026-12)
 
+The `review_by` dates and rule 26 were removed in #1779, after two more dates
+passed and broke CI on every open pull request. This section stays as the
+record of the 2026-12 audit; the dates it sets are no longer read.
+
 Issue #1683. Rule 26 of `scripts/check-plugin-manifests.py` (#1300) failed CI
 on `main` from 2026-12-05 with 90 `REVIEW_BY OVERDUE` lines: 89 hooks whose
 `review_by` was `2026-12-04` and one (`settings-path-advisory`) whose
