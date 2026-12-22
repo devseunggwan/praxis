@@ -107,7 +107,7 @@ main() is labeled with its number, and this list is the canonical roster
       silently disable the whole group. Non-dispatcher commands are out of
       scope (a deliberate compound command is legitimate shell). (Numbered 25
       on rebase: authored as 22 before rules 21-23 landed on main.)
-  26. (Removed, #1779: the `review_by` sunset dates. The number is kept so
+  26. (Removed, #1779: the per-hook sunset dates. The number is kept so
       later rule numbers do not move.)
   27. README hook-dependency table (#1332): the `### Hook dependencies`
       table in README.md is the reader's view of the manifest `requires`

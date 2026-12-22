@@ -325,7 +325,7 @@ Two rules keep that growth honest (issue #1300):
    sets `observe_only: true`, which marks a hook whose zero escalations are
    its specification (`askuserquestion-loop-signal`), not a signal about it.
 
-A per-hook `review_by` date that failed CI once it passed was removed by
+A per-hook sunset date that failed CI once it passed was removed by
 issue #1779: a date passing broke every open pull request whatever it changed.
 
 ### Host-aware filtering
