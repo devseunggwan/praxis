@@ -45,7 +45,7 @@ Prove the gate is missing and that it can be precise, before writing a spec.
 - **Stop rule.** If most fires are asks the rules require, drop the gate and
   report the replay numbers in the issue instead of shipping a noisy
   advisory. The numbers follow the
-  [recurrence-evidence format](../CONTRIBUTING.md#evidence-and-sunset-review).
+  [recurrence-evidence format](../CONTRIBUTING.md#evidence-for-a-new-hook).
 
 ## 2. Orient on the existing hook
 
