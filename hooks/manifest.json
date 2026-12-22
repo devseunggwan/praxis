@@ -39,7 +39,6 @@
         "session-start"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "state_paths": [
           "PRAXIS_STATE_DIR"
@@ -55,7 +54,6 @@
         "claude"
       ],
       "timeout": 8,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_POSTCOMPACT_CONTEXT"
@@ -68,7 +66,6 @@
       "event": "PostToolUse",
       "matcher": ".*",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "state_paths": [
           "PRAXIS_RESPONSE_LANGUAGE_NUDGE_FILE"
@@ -96,7 +93,6 @@
         "codex-plugin"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "external_commands": [
           "git worktree list --porcelain",
@@ -114,7 +110,6 @@
         "hookable-memory-store"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "state_paths": [
           "PRAXIS_MEMORY_DIR"
@@ -126,8 +121,7 @@
       "role": "preflight-gate",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "block-gh-state-all",
@@ -135,7 +129,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "rewrite_env": "PRAXIS_BLOCK_GH_STATE_ALL_REWRITE"
       }
@@ -152,7 +145,6 @@
         "zsh"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "external_commands": [
           "zsh -lc setopt",
@@ -172,7 +164,6 @@
         "cursor"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_POLL_LOOP_GUARD"
@@ -185,7 +176,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "state_paths": [
           "PRAXIS_CROSS_BOUNDARY_VISIBILITY_CACHE_PATH"
@@ -201,8 +191,7 @@
       "role": "preflight-gate",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "rejected-mutation-reconsent-gate",
@@ -219,8 +208,7 @@
       "hosts": [
         "claude"
       ],
-      "timeout": 5,
-      "review_by": "2026-12-23"
+      "timeout": 5
     },
     {
       "name": "question-turn-mutation-gate",
@@ -250,8 +238,7 @@
       "hosts": [
         "claude"
       ],
-      "timeout": 5,
-      "review_by": "2026-12-23"
+      "timeout": 5
     },
     {
       "name": "rejected-call-probe-gate",
@@ -284,7 +271,6 @@
         "hermes"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PR_EVIDENCE_STRICT"
       }
@@ -300,7 +286,6 @@
         "hermes"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PR_EVIDENCE_STRICT"
       }
@@ -311,7 +296,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 8,
-      "review_by": "2027-03-07",
       "mode": {
         "external_commands": [
           "git remote get-url origin",
@@ -327,8 +311,7 @@
       "gates": [
         "git-commit"
       ],
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "commit-title-format-check",
@@ -339,7 +322,6 @@
         "git-commit"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_COMMIT_TITLE_FORMAT_STRICT"
       }
@@ -353,7 +335,6 @@
         "git-commit"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_COMMIT_PAREN_STRICT"
       }
@@ -365,7 +346,6 @@
       "matcher": "Bash",
       "gates": ["git-commit"],
       "timeout": 10,
-      "review_by": "2026-12-20",
       "mode": {
         "strict_env": "PRAXIS_INTERNAL_TOKEN_STRICT",
         "state_paths": ["PRAXIS_INTERNAL_TOKEN_CACHE_PATH"],
@@ -382,7 +362,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_BRANCH_NAME_STRICT"
       }
@@ -392,8 +371,7 @@
       "role": "preflight-gate",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "fan-out-scope-gate",
@@ -408,7 +386,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 10,
-      "review_by": "2027-02-09",
       "mode": {
         "strict_env": [
           "PRAXIS_MOMENTUM_STRICT",
@@ -438,7 +415,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_ANCHOR_GATE"
@@ -451,7 +427,6 @@
       "event": "PostToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_BYPASS_TELEMETRY_DISABLE"
@@ -487,7 +462,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_WORKTREE_PRUNE_SNAPSHOT"
@@ -510,7 +484,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "rewrite_env": "PRAXIS_GH_FLAG_VERIFY_REWRITE"
       }
@@ -520,8 +493,7 @@
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "pipefail-advisory",
@@ -529,7 +501,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "rewrite_env": "PRAXIS_PIPEFAIL_ADVISORY_REWRITE"
       }
@@ -539,8 +510,7 @@
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "zsh-dialect-advisory",
@@ -553,16 +523,14 @@
         "codex",
         "cursor"
       ],
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "secret-print-redaction-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash|Edit|Write",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "destructive-bash-guard",
@@ -570,7 +538,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_DESTRUCTIVE_BASH_STRICT",
         "bypass_env": [
@@ -584,7 +551,6 @@
       "event": "PreToolUse",
       "matcher": "Edit|NotebookEdit|Write",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PROTECTED_PATHS_STRICT",
         "bypass_env": [
@@ -597,16 +563,14 @@
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "cwd-relative-exec-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "long-foreground-call-advisory",
@@ -619,24 +583,21 @@
         "codex",
         "cursor"
       ],
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "perf-multiplier-evidence-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "n1-quantitative-claim-advisory",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "pre-commit-staged-file-enumeration",
@@ -651,7 +612,6 @@
         "hermes"
       ],
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_SKIP_STAGED_FILE_ENUM"
@@ -664,7 +624,6 @@
       "event": "PostToolUse",
       "matcher": "Bash",
       "timeout": 20,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PR_THREAD_ADVISORY_STRICT",
         "bypass_env": [
@@ -681,7 +640,6 @@
         "git-commit"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_SKIP_COMMIT_FLAG_CHECK"
@@ -693,16 +651,14 @@
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "count-assertion-verify",
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "external-write-path-existence-check",
@@ -710,7 +666,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PHANTOM_PATH_STRICT",
         "state_paths": [
@@ -724,7 +679,6 @@
       "event": "PreToolUse",
       "matcher": "Bash|Edit|Write",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PERSONAL_LEAK_STRICT"
       }
@@ -740,7 +694,6 @@
         "hermes"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_MOMENTUM_STRICT",
         "bypass_env": [
@@ -760,7 +713,6 @@
         "claude"
       ],
       "timeout": 5,
-      "review_by": "2026-12-24",
       "mode": {
         "strict_env": "PRAXIS_CITED_RULE_STRICT",
         "bypass_env": [
@@ -812,7 +764,6 @@
         "claude"
       ],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_CODEX_REVIEW_STRICT",
         "bypass_env": [
@@ -826,7 +777,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "CLAUDE_HOOK_BYPASS_DUP_GATE"
@@ -853,8 +803,7 @@
       "role": "advisory-nudge",
       "event": "PreToolUse",
       "matcher": "Bash|Edit|Write",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "pre-edit-protected-branch-guard",
@@ -862,7 +811,6 @@
       "event": "PreToolUse",
       "matcher": "Edit|NotebookEdit|Write",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_PBGUARD_SKIP",
@@ -885,7 +833,6 @@
       "event": "PreToolUse",
       "matcher": "Edit|Write",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_DECISION_CONSISTENCY_GATE"
@@ -902,7 +849,6 @@
         "codex"
       ],
       "timeout": 8,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_PATH_PROBE_STRICT",
         "bypass_env": [
@@ -920,7 +866,6 @@
       ],
       "wrapper_suffix": "-pre",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_MD_ESCAPE_SKIP"
@@ -936,7 +881,6 @@
       "event": "PreToolUse",
       "matcher": "Edit|NotebookEdit|Write",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_BULK_WRITE_BYPASS"
@@ -949,7 +893,6 @@
       "event": "PreToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_FALSIFY_GATE_BYPASS"
@@ -969,7 +912,6 @@
       "event": "PreToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_MENU_MUTATION_TIER_STRICT"
       }
@@ -980,7 +922,6 @@
       "event": "PreToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_ASK_END_STRICT",
         "bypass_env": [
@@ -994,7 +935,6 @@
       "event": "PreToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_BLOCK_MANUFACTURED_MENU_STRICT"
       }
@@ -1005,7 +945,6 @@
       "event": "PreToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2026-12-28",
       "mode": {
         "strict_env": "PRAXIS_GUARD_REMOVAL_MENU_STRICT"
       }
@@ -1015,8 +954,7 @@
       "role": "preflight-gate",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "approval-premise-reread-gate",
@@ -1038,7 +976,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_SOURCE_CITATION_STRICT"
       }
@@ -1049,7 +986,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_COMPOSED_COMMAND_STRICT"
       }
@@ -1060,7 +996,6 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_CALLER_PROBE_STRICT"
       }
@@ -1074,7 +1009,6 @@
         "claude"
       ],
       "timeout": 8,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_UNENFORCED_STEP_STRICT",
         "bypass_env": [
@@ -1090,8 +1024,7 @@
       "hosts": [
         "claude"
       ],
-      "timeout": 3,
-      "review_by": "2027-03-07"
+      "timeout": 3
     },
     {
       "name": "pre-edit-md-escape-advisory",
@@ -1110,7 +1043,6 @@
       "event": "PostToolUse",
       "matcher": "AskUserQuestion",
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "observe_only": true
       }
@@ -1120,8 +1052,7 @@
       "role": "postuse-correction",
       "event": "PostToolUseFailure",
       "hosts": ["claude"],
-      "timeout": 5,
-      "review_by": "2027-03-07"
+      "timeout": 5
     },
     {
       "name": "parallel-gated-mutation-gate",
@@ -1129,7 +1060,6 @@
       "event": "PostToolBatch",
       "hosts": ["claude"],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": ["PRAXIS_HOOK_BYPASS_PARALLEL_MUTATION"]
       }
@@ -1140,7 +1070,6 @@
       "event": "SubagentStart",
       "hosts": ["claude"],
       "timeout": 5,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": ["PRAXIS_HOOK_BYPASS_DELEGATION_CONTEXT"]
       }
@@ -1150,8 +1079,7 @@
       "role": "completion-verify",
       "body": "impl.sh",
       "event": "Stop",
-      "timeout": 10,
-      "review_by": "2027-03-07"
+      "timeout": 10
     },
     {
       "name": "completion-verify",
@@ -1165,8 +1093,7 @@
       "name": "completion-signal-gate",
       "role": "completion-verify",
       "event": "Stop",
-      "timeout": 10,
-      "review_by": "2027-03-07"
+      "timeout": 10
     },
     {
       "name": "completion-signal-gate",
@@ -1193,7 +1120,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_RUNTIME_CLAIM_STRICT",
         "bypass_env": [
@@ -1206,7 +1132,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_NEGATIVE_EXISTENCE_GATE",
@@ -1219,7 +1144,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-08",
       "mode": {
         "bypass_env": [
           "PRAXIS_HOOK_BYPASS_ROUTE_SIGNAL"
@@ -1234,7 +1158,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_ARTIFACT_VERDICT_STRICT",
         "bypass_env": [
@@ -1247,7 +1170,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_PR_CLAIM_BYPASS",
@@ -1260,7 +1182,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_PROPOSAL_PREMISE_BYPASS"
@@ -1272,7 +1193,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "bypass_env": [
           "PRAXIS_PROSE_OPTION_MENU_BYPASS"
@@ -1284,7 +1204,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2026-12-25",
       "mode": {
         "strict_env": "PRAXIS_UNATTENDED",
         "bypass_env": [
@@ -1297,7 +1216,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2026-12-18",
       "mode": {
         "bypass_env": [
           "PRAXIS_RETRACTION_PROBE_BYPASS"
@@ -1309,7 +1227,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_JOINT_LIABILITY_STRICT",
         "bypass_env": [
@@ -1337,7 +1254,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2027-03-07",
       "mode": {
         "strict_env": "PRAXIS_DENIED_ACTION_STRICT",
         "bypass_env": [
@@ -1350,7 +1266,6 @@
       "role": "completion-verify",
       "event": "Stop",
       "timeout": 10,
-      "review_by": "2026-12-25",
       "mode": {
         "bypass_env": [
           "PRAXIS_RELAYED_BLOCK_BYPASS"

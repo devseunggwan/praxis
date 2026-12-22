@@ -1272,25 +1272,6 @@ def hook_mode(entries: list[dict]) -> dict:
     return merged
 
 
-def hook_review_by(entries: list[dict]) -> str | None:
-    """The sunset-review date for one hook name, or None when none is declared.
-
-    `review_by` is attached to the first registration of each hook name
-    (multi-event siblings may omit it, mirroring `hosts`); the first
-    registration that carries one wins. Well-formedness and overdue-ness
-    are check-plugin-manifests.py rule 26's job — this is a plain lookup.
-    """
-    for entry in entries:
-        value = entry.get("review_by")
-        if value is not None:
-            return value
-    return None
-
-
-def _hook_review_by(entries: list[dict]) -> str:
-    return hook_review_by(entries) or ""
-
-
 def render_hook_operating_matrix(manifest: dict) -> str:
     """Render a generated hook operating-surface matrix.
 
@@ -1331,7 +1312,7 @@ def render_hook_operating_matrix(manifest: dict) -> str:
             rewrite_vars[name] = [mode["rewrite_env"]]
 
     header = [
-        "Hook", "Role", "Events", "Hosts", "Default", "Review by",
+        "Hook", "Role", "Events", "Hosts", "Default",
         "Strict env", "Bypass env", "Rewrites input", "State/path vars",
         "External commands", "Channels",
     ]
@@ -1346,7 +1327,6 @@ def render_hook_operating_matrix(manifest: dict) -> str:
             _md_cell(_hook_events(entries)),
             _md_cell(_hook_hosts(entries)),
             _md_cell(_default_signal(role)),
-            _md_cell(_hook_review_by(entries)),
             _md_cell(_compact_join(strict_vars.get(name, []))),
             _md_cell(_compact_join(bypass_vars.get(name, []))),
             _md_cell(_compact_join(rewrite_vars.get(name, []))),
@@ -1366,9 +1346,9 @@ def render_hook_operating_matrix(manifest: dict) -> str:
         "",
         "Source:",
         "",
-        "- `hooks/manifest.json` -> role, event, matcher, hosts, the sunset-review",
-        "  date `review_by` (#1300), and the per-hook `mode` block (strict env,",
-        "  bypass env, state/path vars, read-only external commands).",
+        "- `hooks/manifest.json` -> role, event, matcher, hosts, and the per-hook",
+        "  `mode` block (strict env, bypass env, state/path vars, read-only",
+        "  external commands).",
         "- each hook body -> the `Channels` column (#1265), derived by",
         "  `scripts/hook_channels.py`. Which channel carries a hook's output is a",
         "  property of the body, so it is read from the body rather than declared.",
