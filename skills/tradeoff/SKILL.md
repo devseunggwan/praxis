@@ -191,6 +191,10 @@ measured — process cost, both rows:
   is one line. Use count has no field at all: a report-only skill writes no
   state, so counting uses means introducing persistence it does not have.
 
+  (Dated example: hooks dropped `review_by` in #1779, after a passing date
+  broke CI on every open pull request. Rerun today, the hooks probe exits 1
+  and the date-based row's process cost and cost-if-wrong need re-scoring.)
+
 estimated — cost-if-wrong: read against the axis-pruning precedent in
   docs/retrospect-prune-audit.md, which pruned by re-scoring, not by counting.
 ```
