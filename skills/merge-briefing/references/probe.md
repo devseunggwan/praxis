@@ -82,7 +82,7 @@ reviewer and take each one's **latest** `APPROVED` review (an earlier approval
 is superseded by a re-approval; a later `CHANGES_REQUESTED` or `DISMISSED`
 from the same reviewer means no current approval). Compare that review's
 `commit_id` with `headRefOid` and list the non-merge commits after it
-(`git log --no-merges <commit_id>..<head>`) in part 5 as "not reviewed by
+(`git log --no-merges <commit_id>..<head>`) in part 6 as "not reviewed by
 <human>" (see the [failure-modes](failure-modes.md) row for the command).
 
 **The merge state is an allowlist, not a "not obviously broken" check.** Ask
@@ -113,7 +113,7 @@ every PR file reads as "overlapping"; intersect with the PR's own list from
 `git diff --name-only origin/<base>...HEAD`). For each shared file,
 grep that base diff for the symbols this PR changes and run `git merge-tree
 --write-tree HEAD origin/<base>` — zero symbol hits and exit `0` is the
-evidence for "no semantic overlap", quoted in part 5. A local `merge-tree`
+evidence for "no semantic overlap", quoted in part 6. A local `merge-tree`
 exit `0` is **not** evidence that GitHub can merge: re-read `mergeable` from
 `gh pr view` in the same turn and let it win. Local git fast-forwards a
 submodule gitlink both sides moved (it has the submodule objects); GitHub
@@ -187,7 +187,7 @@ head, `git merge --no-edit origin/<base>` there, the tests, then remove it). A
 clean merge tree alone is not proof that the merged code works: the base can
 add a caller of something the PR changes, which no dependency list of the PR
 shows, so the merged-tree run is required. Write "base N commits ahead,
-overlap 0 (dependencies checked), merged-tree tests passed" in part 4. When any
+overlap 0 (dependencies checked), merged-tree tests passed" in part 5. When any
 base file is one the PR depends on, or the merged-tree run fails or cannot be
 done, catch up and re-measure on the merged head.
 

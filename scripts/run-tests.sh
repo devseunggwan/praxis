@@ -221,6 +221,11 @@ trap 'rm -rf "$PRAXIS_HOME"' EXIT
 CLAUDE_CONFIG_DIR_AMBIENT="${CLAUDE_CONFIG_DIR-}"
 unset CLAUDE_CONFIG_DIR
 
+# A host that turns on merge-gate's Background requirement in its own
+# environment would otherwise flip every briefing fixture that has no
+# `Background:` line to a deny; tests that need it set it themselves.
+unset PRAXIS_MERGE_REQUIRE_BACKGROUND
+
 FAILED=0
 SKIPPED_TOOLS=()
 

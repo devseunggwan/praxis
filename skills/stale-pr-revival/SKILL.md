@@ -285,7 +285,7 @@ and the old PR carries a pointer comment.
 
 ### Step 10: Brief the merge
 
-Follow [`merge-briefing`](../merge-briefing/SKILL.md): the six-part briefing
+Follow [`merge-briefing`](../merge-briefing/SKILL.md): the merge briefing
 goes in the reply **before** the approval question, also when the question is
 relayed through an async channel. Do not ask while a PR in the batch has only
 tests/CI on its head, read what the production base requires (approvals,
