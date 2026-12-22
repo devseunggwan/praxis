@@ -397,7 +397,7 @@ def test_non_dispatch_member_with_args_is_fine(manifest):
 
 
 # ---------------------------------------------------------------------------
-# review_by (rule 26) was removed in #1779; observe_only stays
+# review_by is not a manifest field; observe_only is
 # ---------------------------------------------------------------------------
 
 
