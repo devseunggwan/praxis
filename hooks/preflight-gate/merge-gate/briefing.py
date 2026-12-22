@@ -274,9 +274,50 @@ def _briefing_item_count(text: str) -> int:
     return count
 
 
+# Opt-in Background requirement. With the variable at `1` in the hook
+# environment, a briefing counts only when it also carries a Background item
+# (what was wrong, the issue or request behind it, what happens if the PR is
+# not merged), whatever its other items score. The labels match only with
+# their colon: "background" and "배경" are ordinary prose words too.
+MERGE_REQUIRE_BACKGROUND_ENV = "PRAXIS_MERGE_REQUIRE_BACKGROUND"
+_BACKGROUND_LABEL_RE = re.compile(r"\bbackground(?:\*\*|__)?\s*:|배경(?:\*\*|__)?\s*:", re.IGNORECASE)
+
+
+def _background_required() -> bool:
+    return os.environ.get(MERGE_REQUIRE_BACKGROUND_ENV) == "1"
+
+
+def _background_ok(text: str) -> bool:
+    """False only when the Background item is required and `text` lacks it."""
+    return not _background_required() or _BACKGROUND_LABEL_RE.search(text) is not None
+
+
+def _briefing_complete(text: str, min_items: int = MERGE_BRIEFING_MIN_ITEMS) -> bool:
+    """True when `text` scores `min_items` items and, when required, carries
+    the Background item. Every release path that scores a briefing asks this."""
+    return _briefing_item_count(text) >= min_items and _background_ok(text)
+
+
+def _provider_briefing_gap(briefing: str) -> str | None:
+    """What a host-approved briefing lacks beyond the item count, else None."""
+    if _background_ok(briefing):
+        return None
+    return (f"has no `Background:` item, which {MERGE_REQUIRE_BACKGROUND_ENV}=1 "
+            "requires")
+
+
+def _briefing_shape() -> str:
+    """The briefing a deny message asks for, under the current setting."""
+    if _background_required():
+        return "a briefing with a `Background:` item and at least 4 of the other 6 items"
+    return "the 6-item briefing"
+
+
 def _is_trivial_merge(text: str) -> bool:
+    """The trivial-PR carve-out waives the item count, not the Background
+    item: a two-line report still says why the change exists."""
     low = text.lower()
-    return any(marker in low for marker in _TRIVIAL_MERGE_MARKERS)
+    return any(marker in low for marker in _TRIVIAL_MERGE_MARKERS) and _background_ok(text)
 
 
 # Short user acknowledgements that count as "approval reply" (EN/KO). Matched
@@ -1528,7 +1569,7 @@ def _excluded_briefing_reason(entries: list[dict], idxs: list[int], command: obj
     if spoken is None:
         return None
     lo, hi = spoken
-    if _briefing_item_count(_assistant_text(entries, lo, hi)) < threshold:
+    if not _briefing_complete(_assistant_text(entries, lo, hi), threshold):
         return None
     if len(_merge_segments(command)) != 1 or _has_repetition(command):
         return "one approval releases one merge, and this command runs more than one"
@@ -1883,7 +1924,7 @@ def _bulk_released(entries: list[dict], idxs: list[int], command: object) -> boo
     if section is None:
         return False
     # The one shared ask is every section's approve-ask item.
-    if _briefing_item_count(section + "\n" + ask_text) < MERGE_BRIEFING_MIN_ITEMS:
+    if not _briefing_complete(section + "\n" + ask_text):
         return False
     merge_repo = _merge_target_repo(command)
     # A section that names its PR with the repo (`owner/repo#N`, a …/pull/N
@@ -2437,6 +2478,7 @@ def host_merge_decision(payload: dict) -> _host_approval.Decision:
             tool_use_id=str(payload.get("tool_use_id") or ""),
             repo=repo, pr=pr, refusal=refusal,
             count_items=_briefing_item_count, min_items=MERGE_BRIEFING_MIN_ITEMS,
+            briefing_gap=_provider_briefing_gap,
             call_failed=lambda tid: _call_failed(entries, tid, transcript_path=transcript_path,
                                                  session_id=session_id))
     except Exception as exc:  # noqa: BLE001 - a crash must refuse, not release
@@ -2518,8 +2560,7 @@ def _transcript_merge_reason(payload: dict) -> str | None:
             _merge_target_repo(code),
             _context_repo_from_window(entries, last_merge + 1, len(entries)))
         and _answered_after(entries, idxs, last_merge, target))
-    items = _briefing_item_count(current_text)
-    full_briefing = items >= MERGE_BRIEFING_MIN_ITEMS
+    full_briefing = _briefing_complete(current_text)
     if full_briefing and answered:
         return None
 
@@ -2527,7 +2568,7 @@ def _transcript_merge_reason(payload: dict) -> str | None:
     if prev_text is not None:
         if _is_trivial_merge(prev_text):
             return None
-        if _briefing_item_count(prev_text) >= MERGE_BRIEFING_MIN_ITEMS:
+        if _briefing_complete(prev_text):
             if answered:
                 return None
             full_briefing = True
@@ -2559,12 +2600,34 @@ def _transcript_merge_reason(payload: dict) -> str | None:
     # original proposal. Cut here, 3 change and all 3 are marker-only merges.
     floor = 0 if last_merge is None else last_merge + 1
     marker_prev = _correlated_prior_turn_text(entries, idxs, code, floor)
-    marker_items = max(
-        _briefing_item_count(_assistant_text(entries, max(lo, floor), len(entries), target)),
-        _briefing_item_count(marker_prev) if marker_prev is not None else 0,
-    )
-    if marker_ok and marker_items >= MERGE_BRIEFING_MARKER_MIN_ITEMS:
+    marker_texts = [_assistant_text(entries, max(lo, floor), len(entries), target)]
+    if marker_prev is not None:
+        marker_texts.append(marker_prev)
+    if marker_ok and any(_briefing_complete(t, MERGE_BRIEFING_MARKER_MIN_ITEMS)
+                         for t in marker_texts):
         return None
+
+    if _background_required() and not any(
+            _BACKGROUND_LABEL_RE.search(t)
+            for t in (current_text, prev_text, *marker_texts) if t):
+        return format_block(
+            rule_name="Pre-Merge Reporting briefing",
+            why=f"{MERGE_REQUIRE_BACKGROUND_ENV}=1 is set and the briefing "
+                "for this gh pr merge has no `Background:` item (what was wrong, "
+                "the issue or request behind it, what happens if the PR is not "
+                "merged); it is required whatever the other items score, and "
+                "the `# briefing-surfaced` marker does not stand in for it",
+            correct_path="put a `Background:` line before `What changed:` in "
+                "the briefing, ask 'Approve merge?' for this PR again, wait for "
+                "the user's answer, then re-run the merge",
+            bypass_env=MERGE_ADVISORY_ENV,
+            bypass_reason_hint="with a one-line reason, set in the session "
+                "environment (an inline `VAR=1 gh pr merge …` prefix never "
+                "reaches this hook); unset "
+                f"{MERGE_REQUIRE_BACKGROUND_ENV} to stop requiring the item",
+            reference="skills/merge-briefing/SKILL.md → Step 4; "
+                "hooks/preflight-gate/merge-gate/spec.md → Background item",
+        )
 
     if marker_ok:
         return format_block(
@@ -2575,8 +2638,8 @@ def _transcript_merge_reason(payload: dict) -> str | None:
                 "was complete, not that one exists, and none was found",
                 _excluded_briefing_reason(entries, idxs, code,
                                           MERGE_BRIEFING_MARKER_MIN_ITEMS, floor)),
-            correct_path="surface the 6-item briefing and an explicit 'Approve "
-                "merge?' question in this turn, then re-run the merge",
+            correct_path=f"surface {_briefing_shape()} and an explicit "
+                "'Approve merge?' question in this turn, then re-run the merge",
             bypass_env=MERGE_ADVISORY_ENV,
             bypass_reason_hint="with a one-line reason — set in the session "
                 "environment, since an inline `VAR=1 gh pr merge …` prefix "
@@ -2612,8 +2675,8 @@ def _transcript_merge_reason(payload: dict) -> str | None:
             f"{MERGE_BRIEFING_MIN_ITEMS} of 6 items present (What changed / "
             "verified / NOT verified / Risk / Open items / explicit approve-ask)",
             _excluded_briefing_reason(entries, idxs, code, MERGE_BRIEFING_MIN_ITEMS)),
-        correct_path="surface the 6-item briefing and an explicit 'Approve "
-            "merge?' question, then re-run the merge",
+        correct_path=f"surface {_briefing_shape()} and an explicit "
+            "'Approve merge?' question, then re-run the merge",
         bypass_env=MERGE_ADVISORY_ENV,
         bypass_reason_hint="with a one-line reason, set in the session "
             "environment (an inline `VAR=1 gh pr merge …` prefix never reaches "

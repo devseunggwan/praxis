@@ -85,6 +85,7 @@ in [`../SECURITY.md`](../SECURITY.md).
 | `PRAXIS_PHANTOM_PATH_STRICT` | `external-write-path-existence-check` | |
 | `PRAXIS_MERGE_CLAIM_STRICT` | `merge-gate` | |
 | `PRAXIS_MERGE_PERF_LEAK_REVIEW` | `merge-gate` | opt-in: `1` turns on the `perfleak` check, which denies `gh pr merge` until perf-leak-review is recorded for the PR head (issue #1667) |
+| `PRAXIS_MERGE_REQUIRE_BACKGROUND` | `merge-gate` | opt-in: exact value `1` makes the briefing check deny a merge whose briefing has no `Background:` (or `배경:`) item, whatever its other items score (issue #1777) |
 | `PRAXIS_DENIED_ACTION_STRICT` | `denied-action-report-gate` | Exact value `1` after stripping. The advisory tier reaches the user but not the model, so this is the tier that makes the finding actionable in-session (#1265) |
 | `PRAXIS_RUNTIME_CLAIM_STRICT` | `runtime-state-claim-gate` | |
 | `PRAXIS_PR_THREAD_ADVISORY_STRICT` | `pr-thread-resolve-advisory` | Exit 2 only when a needs-a-reply thread is open |

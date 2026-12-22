@@ -105,13 +105,16 @@ def configured() -> bool:
 
 def decide(*, session_id: str, tool_use_id: str, repo: Optional[str], pr: Optional[str],
            refusal: Optional[str], count_items: Callable[[str], int], min_items: int,
-           call_failed: Callable[[str], bool]) -> Decision:
+           call_failed: Callable[[str], bool],
+           briefing_gap: Optional[Callable[[str], Optional[str]]] = None) -> Decision:
     """Ask the provider whether this one merge was approved, once per tool call.
 
     `refusal` is the gate's reason this merge cannot be bound to one target
     (compound command, no `--repo`); the provider is then not called.
     `call_failed(tool_use_id)` answers whether that earlier call came back as a
-    failed tool result in this session's transcript.
+    failed tool result in this session's transcript. `briefing_gap(briefing)`,
+    when given, names an item the approved briefing still lacks after the item
+    count passes (an opt-in requirement of the gate), else None.
     """
     provider = os.environ.get(PROVIDER_ENV, "")
     if not os.path.isabs(provider) or not os.path.isfile(provider) or not os.access(provider, os.X_OK):
@@ -130,7 +133,7 @@ def decide(*, session_id: str, tool_use_id: str, repo: Optional[str], pr: Option
         known = _recorded(_load(path), key, time.time())
     if known is not None:
         return known
-    candidate = _ask_provider(provider, repo, pr, session_id, count_items, min_items)
+    candidate = _ask_provider(provider, repo, pr, session_id, count_items, min_items, briefing_gap)
     with state_lock(path) as locked:
         if not locked:
             return Decision(False, "the approval state lock was not acquired")
@@ -153,7 +156,8 @@ def _call_key(session_id: str, tool_use_id: str, repo: str, pr: str) -> str:
 
 
 def _ask_provider(provider: str, repo: str, pr: str, session_id: str,
-                  count_items: Callable[[str], int], min_items: int) -> Decision | dict:
+                  count_items: Callable[[str], int], min_items: int,
+                  briefing_gap: Optional[Callable[[str], Optional[str]]] = None) -> Decision | dict:
     """The validated record, or a refusal."""
     argv = [provider, "merge-approval", "--repo", repo, "--pr", str(pr), "--session", session_id]
     # Under the dispatcher the gate shares the group's deadline; outliving it
@@ -200,6 +204,9 @@ def _ask_provider(provider: str, repo: str, pr: str, session_id: str,
     if items < min_items:
         return Decision(False, f"the briefing the human approved has {items} of 6 items, "
                                f"fewer than {min_items}")
+    gap = briefing_gap(briefing) if briefing_gap is not None and isinstance(briefing, str) else None
+    if gap:
+        return Decision(False, f"the briefing the human approved {gap}")
     return {"ref": ref}
 
 

@@ -46,6 +46,7 @@ it has the detail.
 | `PRAXIS_MOMENTUM_MERGE_ADVISORY=1` | briefing |
 | `PRAXIS_MOMENTUM_STRICT=1` / `PRAXIS_MOMENTUM_ACK=1` | briefing (also momentum-rule-retrieval-gate) |
 | `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` | perfleak (off unless set) |
+| `PRAXIS_MERGE_REQUIRE_BACKGROUND=1` | briefing (off unless set): a briefing needs a `Background:` item |
 | `PRAXIS_MERGE_APPROVAL_PROVIDER=<path>` | approval, briefing |
 | `PRAXIS_HOOK_BYPASS_MERGE_WORKTREE_GATE=1` | worktree |
 | `PRAXIS_PR_STATE_REFETCH_STRICT=1` | refetch |
@@ -1236,6 +1237,36 @@ the two hooks' handling is what let that through, so they now emit identically.
 after it.
 `tests/hooks/preflight-gate/test_merge_gate_briefing.sh::merge_checklist_on_both_channels`
 pins both channels per gate name.
+
+### Background item (issue #1777)
+
+Opt-in: with `PRAXIS_MERGE_REQUIRE_BACKGROUND=1` in the hook environment, a
+briefing counts only when it also carries a Background item, whatever its
+other items score. The item says what was wrong, the issue or request behind
+it, and what happens if the PR is not merged; a reader who missed the earlier
+turns can decide from it. Unset (or any value but `1`), nothing here changes:
+the 6 item groups are scored as before and 4 of them release.
+
+- **Labels**: `background:` (any case, also `**Background**:`) or `배경:`.
+  The colon is part of the label because both words are ordinary prose
+  ("some background on this change").
+- **Every release path asks the same predicate** (`_briefing_complete`): the
+  current turn, the prior-turn extension, each bulk section (the Background
+  has to sit in that PR's own section; another PR's section does not count),
+  the `# briefing-surfaced` marker floor, and the briefing a host approval
+  provider returns. The trivial-PR carve-out waives the item count, not the
+  Background item.
+- **Deny message**: when no window the gate scored has the label, the reason
+  names `PRAXIS_MERGE_REQUIRE_BACKGROUND=1` and asks for a `Background:` line
+  before `What changed:`; the other deny messages ask for the Background item
+  in their correct path.
+- Hermes runs the same module through `plugins/hermes/bridge.py`; the variable
+  has to be in the bridge process's environment.
+- `scripts/run-tests.sh` unsets the variable so a host that turned it on does
+  not flip the suite's briefing fixtures.
+
+Tests: `tests/hooks/preflight-gate/test_merge_gate_background.py`, and
+`tests/hooks/_lib/test_host_merge_approval.py::test_required_background_is_checked_in_the_approved_briefing`.
 
 ### Host approval provider (issue #1639)
 

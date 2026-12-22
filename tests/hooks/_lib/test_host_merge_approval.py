@@ -60,7 +60,8 @@ def env(tmp_path):
     provider.write_text(_PROVIDER)
     provider.chmod(0o755)
     base = {k: v for k, v in os.environ.items()
-            if not k.startswith(("PRAXIS_MOMENTUM", "PRAXIS_STATE_DIR", "PRAXIS_MERGE_APPROVAL"))}
+            if not k.startswith(("PRAXIS_MOMENTUM", "PRAXIS_STATE_DIR", "PRAXIS_MERGE_APPROVAL",
+                                 "PRAXIS_MERGE_REQUIRE_BACKGROUND"))}
     base.update(PRAXIS_HOME=str(tmp_path / "home"),
                 PRAXIS_MERGE_APPROVAL_PROVIDER=str(provider),
                 FAKE_PROVIDER_SPEC=str(tmp_path / "spec.json"),
@@ -159,6 +160,24 @@ def test_provider_failure_is_refused(env, tmp_path, stdout, code, why):
     assert _decision(out["briefing"]) == "deny"
     assert _decision(out["approval"]) == "ask"
     assert why in out["briefing"]
+
+
+@pytest.mark.parametrize("briefing, released", [
+    (BRIEFING, False),
+    ("- Background: imports failed (o/r#998)\n" + BRIEFING, True),
+])
+def test_required_background_is_checked_in_the_approved_briefing(env, tmp_path, briefing, released):
+    """With the Background item required, the briefing the human approved in
+    the host's channel needs it too; the transcript path is not the only one."""
+    env["PRAXIS_MERGE_REQUIRE_BACKGROUND"] = "1"
+    _provider(env, _record(briefing=briefing))
+    out = _both(env, _transcript(tmp_path))
+    if released:
+        assert _decision(out["briefing"]) is None and _decision(out["approval"]) is None
+    else:
+        assert _decision(out["briefing"]) == "deny"
+        assert _decision(out["approval"]) == "ask"
+        assert "has no `Background:` item" in out["approval"]
 
 
 _RETRY = "run the same command again in a moment"
