@@ -3,7 +3,7 @@ name: merge-briefing
 description: >
   Brief and ask before merging any PR: probe CI, reviews and inline threads,
   grade every open finding by its blocking decoration, carry the anchor's
-  `Unverified` gaps, write the six-part briefing, and end on the approve-ask.
+  `Unverified` gaps, write the briefing (Background first), and end on the approve-ask.
 when_to_use: >
   Triggers on "merge briefing", "pre-merge briefing", "머지 브리핑",
   "머지해도 되나", "approve merge", "pre-ask probe", "merge approval".
@@ -34,7 +34,7 @@ call silently omits.
 
 This skill is the on-demand home for that procedure. The *Pre-Merge Reporting*
 rule ([`ETHOS.md` → Rules praxis carries](../../ETHOS.md#rules-praxis-carries))
-keeps the gate; the six-part list in Step 4 below is the report's shape; the
+keeps the gate; the part list in Step 4 below is the report's shape; the
 steps below are how you get from "the PR looks done" to a question the user
 can answer in one word.
 
@@ -111,7 +111,7 @@ Then run perf-leak-review on the head you brief (its *Merge gate* commands) and
 put the row `record_review.py commit` (or `run`) prints in the anchor. With
 `PRAXIS_MERGE_PERF_LEAK_REVIEW=1` merge-gate denies a merge whose head has no
 record. Candidates do not block: refute each from the code or list it in part
-5. A moved head needs a new record; when it moved only by a base merge, the
+6. A moved head needs a new record; when it moved only by a base merge, the
 same reference says when the earlier review carries over. Re-count the
 base-ahead commits at the ask itself, not only when work started: a busy base
 gains 3+ commits within an hour, and each catch-up moves the head and voids
@@ -136,28 +136,34 @@ and the anchor's final rev gets `Carried: #N` or `Carried: none — <reason>`
 `Closes` target). Never auto-file the follow-up. Detail, including the gh-less
 session and release-step cases: [references/grading-and-carry.md](references/grading-and-carry.md#step-3-carry-the-anchors-unverified-gaps).
 
-### Step 4: Compose the six-part briefing
+### Step 4: Compose the seven-part briefing
 
-Six parts, in this order:
+Seven parts, in this order:
 
-1. **What changed**: one plain sentence of what the PR does and what changes
+1. **Background**: what was wrong, the issue, request or incident behind it,
+   and what happens if the PR is not merged, so a reader who missed the
+   earlier turns can decide from the briefing alone. Label it `Background:`
+   and put it first (after an `Anchor:` line when there is one)
+2. **What changed**: one plain sentence of what the PR does and what changes
    for the user, then the scope
-2. **What was verified**: real output with the command, and the deepest real
+3. **What was verified**: real output with the command, and the deepest real
    surface each claim reached on the current head. Grade CI and test-only
    anchor rows `PASS(mock)`: a passing suite exercises its test setup, not the
    installed runtime, even when a merge-question gate accepts the row
-3. **What was NOT verified**: skipped, deferred, blocked, CI-pending
-4. **Risk / blast radius**: who breaks if this is wrong, including the deploy
+4. **What was NOT verified**: skipped, deferred, blocked, CI-pending
+5. **Risk / blast radius**: who breaks if this is wrong, including the deploy
    the merge itself sets off (base-branch `on: push` workflows, GitOps sync);
    how to trace it: [references/briefing.md](references/briefing.md)
-5. **Open items**: every finding Step 2 left open, and the gaps from Step 3
-6. **Explicit ask**: `Approve merge?` on its own line, in the text
+6. **Open items**: every finding Step 2 left open, and the gaps from Step 3
+7. **Explicit ask**: `Approve merge?` on its own line, in the text
 
-Part 3 is the reason the briefing exists. Pre-answer why each new component
-must exist, why the problem arose, and the security question; close part 3
+Part 4 is the reason the briefing exists. Pre-answer why each new component
+must exist, why the problem arose, and the security question; close part 4
 items by observing, not by reading; and calibrate the length (a one-line PR
 gets two lines). The rules for each part and its anti-patterns:
-[references/briefing.md](references/briefing.md).
+[references/briefing.md](references/briefing.md). With
+`PRAXIS_MERGE_REQUIRE_BACKGROUND=1` merge-gate denies a merge whose briefing
+has no `Background:` item, whatever the other parts score.
 
 ### Step 5: Ask through `AskUserQuestion`, then wait
 
@@ -179,7 +185,7 @@ to merge the target PR (`_assistant_text(..., pr)`,
 Other questions are not read. On a host whose mid-turn prose never reaches the
 hook (Hermes: text written between tool calls is not in the transcript the gate
 reads), the merge question's own body is the only place the briefing counts —
-put the six items there, named for the PR (or one section per PR for a bulk ask).
+put the whole briefing there, Background first, named for the PR (or one section per PR for a bulk ask).
 
 Then call `AskUserQuestion` for this PR. Four fields decide whether the answer
 is readable as an approval at all:
@@ -270,7 +276,7 @@ is nothing to clean up.
 ### Bulk merge (several PRs, one answer)
 
 Several ready PRs can be briefed in one turn and asked once: each PR keeps its
-own Step 1–3 probe and its own six-part section under a heading that names
+own Step 1–3 probe and its own briefing section (its own Background included) under a heading that names
 exactly that PR (`### PR #833 — <title>`), the last question of the turn lists
 the PRs (`#833, #999 를 머지할까요?`), and the approved PRs merge one command per
 PR, each naming its number with nothing chained to it. A PR that cannot merge
@@ -287,7 +293,7 @@ user is already looking at a prompt you should have preceded with a briefing.
 
 | Hook | Fires | What it catches | Relation to this skill |
 | --- | --- | --- | --- |
-| `merge-gate` (briefing check) | always | Fewer than 4 of the 6 briefing items present in the turn | Step 4 is what satisfies it |
+| `merge-gate` (briefing check) | always | Fewer than 4 of the 6 scored briefing items present in the turn, or, with `PRAXIS_MERGE_REQUIRE_BACKGROUND=1`, no `Background:` item | Step 4 is what satisfies it |
 | `merge-gate` (approval check) | always | Any direct-session merge → `ask`, no agent-attachable bypass; silent for a PR the user approved in a bulk answer | Step 5 (or the bulk answer) is the answer it demands |
 | `side-effect-scan` | always | Unacknowledged intentional side effect | Opt in-band with `# side-effect:ack` |
 | `merge-gate` (worktree check) | `--delete-branch` / `-d` only | Deleting a head branch from the wrong worktree | Owned by `worktree-merge-cleanup` (Step 6) |
@@ -330,5 +336,5 @@ matches the host when a merge is denied or an answer did not count:
   merge state on a freshly-pushed PR. `UNKNOWN` is not `CLEAN`; re-poll rather
   than reporting it as mergeable.
 - Grading an unlabeled bot thread is a judgement call. When it is genuinely
-  ambiguous, list it in part 5 with your grade and its reason, and let the user
+  ambiguous, list it in part 6 with your grade and its reason, and let the user
   overrule.

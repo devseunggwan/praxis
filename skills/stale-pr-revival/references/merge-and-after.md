@@ -2,12 +2,12 @@
 
 Full procedure for the matching step of [`SKILL.md`](../SKILL.md).
 
-Follow [`merge-briefing`](../../merge-briefing/SKILL.md). Write the six-part
+Follow [`merge-briefing`](../../merge-briefing/SKILL.md). Write the merge
 briefing in the reply **before** the approval question — asking first and
 briefing afterwards means asking twice.
 
 - When the merge question also goes out through an async channel (a decision
-  board, a chat relay), put the full six-part briefing in this session's own
+  board, a chat relay), put the full merge briefing in this session's own
   final answer in the same turn, not only the short relay text: the merge gate
   reads the transcript, so a bare "merge" reply to a relay-only question is
   blocked and costs another round trip.
@@ -17,12 +17,12 @@ briefing afterwards means asking twice.
   still open for it instead of answering it later.
 
 - Do not ask for the merge while any PR in the batch has only tests/CI on
-  its current head: listing "live check not redone" under part 3 is not a
+  its current head: listing "live check not redone" under part 4 is not a
   substitute — the user answers with "was each one actually verified?" and
   the ask is wasted. When asked that, answer first with a per-PR table
   (`verified live / partly / not`, head sha, surface) and then close the
   gaps in the same turn. A PR with no live surface at all (no preview, no
-  reachable environment) may be briefed: say so in part 3 with the risk, so
+  reachable environment) may be briefed: say so in part 4 with the risk, so
   the user decides on it.
 - Before the ask, read what the merge itself needs on the production base:
   the ruleset's required approvals, whether your account can bypass them
@@ -129,7 +129,7 @@ briefing afterwards means asking twice.
   finding, and a green-CI merge lands it unread.
 - A blanket instruction covering several PRs ("close the old one and merge
   now") approves the intent, not each merge command. The merge gate still
-  wants the six-part briefing in the reply and a per-PR approval answer, so
+  wants the merge briefing in the reply and a per-PR approval answer, so
   for every PR after the first, write its briefing in the same reply that
   reports the previous merge and ask for that PR alone. Issuing the merge
   command without the briefing gets blocked and costs a round trip.
