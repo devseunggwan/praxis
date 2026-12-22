@@ -138,3 +138,22 @@ def test_bulk_section_needs_its_own_background(tmp_path, on, extra_999, released
     """#833's section carries Background; only #999's own section decides #999."""
     events = _bulk(BACKGROUND, extra_999)
     assert (_run(tmp_path, events, on=on) is None) is released
+
+
+@pytest.mark.parametrize("reply", ["ok", "#833 #999 merge"])
+def test_sibling_background_does_not_cover_this_pr(tmp_path, reply):
+    """A turn that briefs two PRs gives #999 no Background through #833's
+    section, on the prior-turn path as well as the bulk one."""
+    events = _bulk(BACKGROUND, "")
+    events[-1] = fx.user(reply)
+    assert _run(tmp_path, events, on=True).startswith("deny")
+    events = _bulk(BACKGROUND, BACKGROUND)
+    events[-1] = fx.user(reply)
+    assert _run(tmp_path, events, on=True) is None
+
+
+def test_sibling_background_in_the_current_turn_does_not_cover_this_pr(tmp_path):
+    events = _bulk(BACKGROUND, "")
+    events[-1:] = []
+    events[0] = fx.user("merge #999 once it is briefed")
+    assert _run(tmp_path, events, on=True).startswith("deny")

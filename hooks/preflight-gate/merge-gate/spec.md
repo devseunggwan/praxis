@@ -1251,11 +1251,12 @@ the 6 item groups are scored as before and 4 of them release.
   The colon is part of the label because both words are ordinary prose
   ("some background on this change").
 - **Every release path asks the same predicate** (`_briefing_complete`): the
-  current turn, the prior-turn extension, each bulk section (the Background
-  has to sit in that PR's own section; another PR's section does not count),
-  the `# briefing-surfaced` marker floor, and the briefing a host approval
-  provider returns. The trivial-PR carve-out waives the item count, not the
-  Background item.
+  current turn, the prior-turn extension, each bulk section, the
+  `# briefing-surfaced` marker floor, and the briefing a host approval
+  provider returns. When a turn briefs two or more PRs in headed sections,
+  only the merged PR's own section counts for its Background on every path
+  (`_background_scope`): another PR's Background does not cover it. The
+  trivial-PR carve-out waives the item count, not the Background item.
 - **Deny message**: when no window the gate scored has the label, the reason
   names `PRAXIS_MERGE_REQUIRE_BACKGROUND=1` and asks for a `Background:` line
   before `What changed:`; the other deny messages ask for the Background item

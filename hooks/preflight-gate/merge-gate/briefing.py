@@ -287,15 +287,32 @@ def _background_required() -> bool:
     return os.environ.get(MERGE_REQUIRE_BACKGROUND_ENV) == "1"
 
 
-def _background_ok(text: str) -> bool:
-    """False only when the Background item is required and `text` lacks it."""
-    return not _background_required() or _BACKGROUND_LABEL_RE.search(text) is not None
+def _background_ok(text: str, pr: str | None = None) -> bool:
+    """False only when the Background item is required and the part of
+    `text` that briefs `pr` lacks it (see `_background_scope`)."""
+    if not _background_required():
+        return True
+    return _BACKGROUND_LABEL_RE.search(_background_scope(text, pr)) is not None
 
 
-def _briefing_complete(text: str, min_items: int = MERGE_BRIEFING_MIN_ITEMS) -> bool:
+def _background_scope(text: str, pr: str | None) -> str:
+    """The part of `text` whose Background counts for `pr`: that PR's own
+    section when the text briefs two or more PRs in headed sections (another
+    PR's Background is not this one's), else the whole text."""
+    if pr is None:
+        return text
+    sections = _pr_sections(text, _pr_numbers(text))
+    if len(sections) < 2:
+        return text
+    return sections.get(pr, "")
+
+
+def _briefing_complete(text: str, min_items: int = MERGE_BRIEFING_MIN_ITEMS,
+                       pr: str | None = None) -> bool:
     """True when `text` scores `min_items` items and, when required, carries
-    the Background item. Every release path that scores a briefing asks this."""
-    return _briefing_item_count(text) >= min_items and _background_ok(text)
+    the Background item for `pr`. Every release path that scores a briefing
+    asks this."""
+    return _briefing_item_count(text) >= min_items and _background_ok(text, pr)
 
 
 def _provider_briefing_gap(briefing: str) -> str | None:
@@ -313,11 +330,11 @@ def _briefing_shape() -> str:
     return "the 6-item briefing"
 
 
-def _is_trivial_merge(text: str) -> bool:
+def _is_trivial_merge(text: str, pr: str | None = None) -> bool:
     """The trivial-PR carve-out waives the item count, not the Background
     item: a two-line report still says why the change exists."""
     low = text.lower()
-    return any(marker in low for marker in _TRIVIAL_MERGE_MARKERS) and _background_ok(text)
+    return any(marker in low for marker in _TRIVIAL_MERGE_MARKERS) and _background_ok(text, pr)
 
 
 # Short user acknowledgements that count as "approval reply" (EN/KO). Matched
@@ -1923,8 +1940,10 @@ def _bulk_released(entries: list[dict], idxs: list[int], command: object) -> boo
     section = _pr_sections(briefing, approved).get(pr)
     if section is None:
         return False
-    # The one shared ask is every section's approve-ask item.
-    if not _briefing_complete(section + "\n" + ask_text):
+    # The one shared ask is every section's approve-ask item, but the
+    # Background has to be this PR's own.
+    if (_briefing_item_count(section + "\n" + ask_text) < MERGE_BRIEFING_MIN_ITEMS
+            or not _background_ok(section)):
         return False
     merge_repo = _merge_target_repo(command)
     # A section that names its PR with the repo (`owner/repo#N`, a …/pull/N
@@ -2541,7 +2560,10 @@ def _transcript_merge_reason(payload: dict) -> str | None:
     # part of the briefing (issue #1597).
     target = _merge_target_pr(entries, code, 0 if last_merge is None else last_merge + 1)
     current_text = _assistant_text(entries, lo, len(entries), target)
-    if _is_trivial_merge(current_text):
+    # The PR whose own Background counts when a turn briefs several PRs.
+    bg_pr = _merge_pr_number(code) if isinstance(code, str) else None
+    bg_pr = bg_pr or target
+    if _is_trivial_merge(current_text, bg_pr):
         return None
     if _bulk_released(entries, idxs, code):
         return None
@@ -2560,15 +2582,15 @@ def _transcript_merge_reason(payload: dict) -> str | None:
             _merge_target_repo(code),
             _context_repo_from_window(entries, last_merge + 1, len(entries)))
         and _answered_after(entries, idxs, last_merge, target))
-    full_briefing = _briefing_complete(current_text)
+    full_briefing = _briefing_complete(current_text, pr=bg_pr)
     if full_briefing and answered:
         return None
 
     prev_text = _correlated_prior_turn_text(entries, idxs, code)
     if prev_text is not None:
-        if _is_trivial_merge(prev_text):
+        if _is_trivial_merge(prev_text, bg_pr):
             return None
-        if _briefing_complete(prev_text):
+        if _briefing_complete(prev_text, pr=bg_pr):
             if answered:
                 return None
             full_briefing = True
@@ -2603,12 +2625,12 @@ def _transcript_merge_reason(payload: dict) -> str | None:
     marker_texts = [_assistant_text(entries, max(lo, floor), len(entries), target)]
     if marker_prev is not None:
         marker_texts.append(marker_prev)
-    if marker_ok and any(_briefing_complete(t, MERGE_BRIEFING_MARKER_MIN_ITEMS)
+    if marker_ok and any(_briefing_complete(t, MERGE_BRIEFING_MARKER_MIN_ITEMS, bg_pr)
                          for t in marker_texts):
         return None
 
     if _background_required() and not any(
-            _BACKGROUND_LABEL_RE.search(t)
+            _background_ok(t, bg_pr)
             for t in (current_text, prev_text, *marker_texts) if t):
         return format_block(
             rule_name="Pre-Merge Reporting briefing",
