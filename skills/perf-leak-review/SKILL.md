@@ -361,10 +361,11 @@ change code), keep these in mind:
   control; the reviewer's word alone does not settle it.
 - When a slop cleanup keeps one check as "the real guard" (an `assert
   TARGET.endswith("-main")` next to the tautologies it removed), grep where
-  every operand is assigned first: a check on a module literal can never fail
-  either, and the merge-gate reviewer flags it on the next head, costing one
-  more push, record and anchor revision. Keep a guard only when an operand
-  comes from input, env or a call.
+  every operand is assigned first: when all of them are module literals and the
+  check passes today, it passes on every run, and the merge-gate reviewer flags
+  it on the next head, costing one more push, record and anchor revision. Keep
+  a guard whose operand comes from input, env or a call, or one meant to stop a
+  later edit of the literal.
 - When the first C7 "history in a comment" candidate appears on a PR that is
   heading for a merge-gate record, sweep every comment line the PR adds for
   the same pattern (moved / old / previously / issue or decision numbers) and
@@ -377,7 +378,8 @@ change code), keep these in mind:
 - Before the first `run` on a PR that removes or rewires a call site, grep
   each symbol the removed lines called (`git grep -n <name> HEAD` minus test
   paths) and delete any export left with only its own test as a caller,
-  together with that test, the import it freed and comments naming it. The
+  together with that test, the import it freed and comments naming it. Keep it
+  when the package publishes it to other repositories, or you cannot tell. The
   reviewer reports such a test-only survivor as C7 even though the file
   holding it is outside the diff, so missing it costs one push, one voided
   record and one more CI round.

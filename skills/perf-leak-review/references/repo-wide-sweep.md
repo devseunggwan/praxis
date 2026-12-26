@@ -80,11 +80,12 @@ Copy [`reviewer-brief.md`](reviewer-brief.md) verbatim into
 - Echo the exact `repo_root`; the final message is one JSON object in the
   brief's envelope schema.
 
-For a slop-only sweep, add instead of the hotspot line: report C7 only;
-treat every line of the area as added (so "History in a comment" applies to
-all comments); a script referenced only from a `SKILL.md` or `references/*.md`
-has a production caller (the skill), so it is not test-only; for `*.patch`
-files review only the `+` lines.
+For a sweep limited to one class, replace the hotspot line with that class's
+patterns and add "report this class only". For C7, also add: treat every line
+of the area as added (so "History in a comment" applies to all comments); a
+script referenced only from a `SKILL.md` or `references/*.md` has a production
+caller (the skill), so it is not test-only; for `*.patch` files review only
+the `+` lines.
 
 Each delegate's prompt is short: "First read `<brief path>` and follow it",
 plus its area and the repo root. A long brief pasted into every prompt drifts
@@ -133,9 +134,8 @@ areas are named.
    empty, and `git -C <repo> rev-parse HEAD | diff <scratch>/<run>/HEAD.before -`
    is empty (a delegate that commits leaves a clean status but moves `HEAD`).
 
-For step 2, match a short prefix of the evidence after the C7 pattern name
-(strip a leading diff `+`), since reviewers append explanations to the quoted
-line.
+For step 2, strip the C7 pattern name, a leading diff `+` and any explanation
+the reviewer appended, then match the whole quoted excerpt.
 
 Done when: the validator result, the evidence check, the re-grep scope for
 each top candidate, and the no-write diff are all recorded.
@@ -164,29 +164,28 @@ or in the reviewer-only groups.
 
 ## Step 8 (only when asked): fix the C7 findings
 
-- Cut the worktree from fresh `origin/<base>`, not from the live checkout: a
-  harness checkout usually carries other sessions' uncommitted edits, and a
-  branch cut from it ships them. A finding that exists only in that
-  uncommitted state is fixed in place there and reported as outside the PR.
+- Cut the worktree from fresh `origin/<base>`, or from the swept commit when
+  the sweep ran on a feature branch, and write that starting commit down.
+  Never copy the live checkout: it can carry other sessions' uncommitted
+  edits. A finding that exists only in that uncommitted state is fixed in
+  place there and reported as outside the PR.
 - Two commits: dead code and tautologies (behavior can change), then
   history-in-comments (text only). History rule: drop issue and PR numbers,
   dates, names and incident narration; keep the reason as a present-tense
   rule. Leave strings a session or user reads at run time (briefs, gate
   messages) alone: they are not comments.
-- Before keeping an assert as "the real guard" when deleting its tautological
-  siblings, check where its subject comes from: an assert on a module-level
-  literal (or a value imported from one) can never fail and is the same C7.
-  Keep only checks on values computed from input or the environment.
+- Apply the C7 rules in `SKILL.md` Step 5 (re-run the pattern's check, guards
+  on literals, test-only exports) before each deletion.
 - After fixing the reviewer-cited history comments, grep the whole tree once
   for the pattern (`#[0-9]{3,}`, dates like `11/27`, `20xx-xx-xx`,
   "no longer", "as before"): reviewers sample comments, and each miss found
   later costs a push.
-- Prove behavior did not change by running the origin/main copy
-  (`git show origin/main:<path> > <scratch>/<name>.old.py`) and the new file
-  on the same fixture and diffing the output, plus a positive control that
-  makes the changed check fire (an oversized file, a relabeled row). Compare
-  lint counts per file base vs new instead of reformatting files the repo
-  never formatted.
+- Prove behavior did not change by running the old file from a detached
+  worktree at the starting commit (a copied file loses its relative imports)
+  and the new file on the same fixture and diffing the output, plus a
+  positive control that makes the changed check fire (an oversized file, a
+  relabeled row). Compare lint counts per file base vs new instead of
+  reformatting files the repo never formatted.
 - Start the merge-gate `record_review.py run` right after the first push,
   before the anchor and the merge ask: on a slop-removal PR the reviewer
   judges the PR's own surviving lines, and a hit then costs one more push

@@ -154,15 +154,16 @@ Code that is statistically likely but adds nothing: it reads as plausible and
 passes the tests, yet deleting or inlining it loses no behaviour. Report a C7
 only as one of the patterns below, and only after the check that pattern names
 found nothing that needs the code. Each check is the control: a match that would
-justify the code (a production caller, a second use, a caller reading the
-dict) clears the finding.
+justify the code (a production caller, a second use, a published API) clears
+the finding.
 
 - **Test-only survivor** — a function, class, or constant whose every
   reference outside its own definition is in test files: the diff removes its
   last production use, or adds it with only tests calling it. Check: Grep the
   name across the whole repository, string uses included (a dynamic import, a
   registry or route key, an export list, a mock or patch target), and open
-  each match outside the tests.
+  each match outside the tests. A symbol the package publishes to other
+  repositories is cleared: its callers are not in this tree.
 - **Single-use indirection** — a function, closure, single-method interface,
   or field-only class with one or two fields that the diff adds, that is used
   in exactly one place, and whose body only forwards to another call or holds
