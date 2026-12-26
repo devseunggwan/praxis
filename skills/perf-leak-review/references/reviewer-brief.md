@@ -1,6 +1,6 @@
 # Reviewer brief — perf/leak candidate review
 
-You are reviewing a unified diff for **candidates** in six defect classes. You
+You are reviewing a unified diff for **candidates** in seven defect classes. You
 read; you never run. Nothing you report is proven, so every finding is graded
 `candidate`.
 
@@ -38,7 +38,10 @@ delete, eviction, capacity ceiling and expiry on that one container. Report a
 C3 only after opening those: a changed insertion tells you nothing while the
 code that bounds the container sits in a file the diff never touched. C6 is the
 same check on a model-bound container: open every truncation, window, token
-budget, and summariser applied to it before calling it unbounded.
+budget, and summariser applied to it before calling it unbounded. C7 is the
+same check on code that looks unneeded: run the check its pattern names (a
+repository-wide Grep for the symbol, the callers, the producer of the value)
+before calling it slop.
 
 This matters in both directions. A diff that acquires a resource and never
 releases it *in the diff* may be released in a file the diff does not touch —
@@ -49,10 +52,10 @@ Grepping for the word `close` is not a release check.
 
 ## The closed list
 
-Report a finding **only** when it falls in one of these six classes. A defect
+Report a finding **only** when it falls in one of these seven classes. A defect
 outside the list — an algorithmic complexity problem, a race, a security issue,
-a style complaint — is not reported at all, not even as a note. Reporting
-outside the list counts as a false positive.
+a style complaint outside C7's patterns — is not reported at all, not even as a
+note. Reporting outside the list counts as a false positive.
 
 ### C1 — N+1 / remote call inside a loop
 
@@ -145,6 +148,62 @@ diff does not touch still counts for the paths that go through it. A bound on
 the appended item alone (each output cut to N characters) does not stop the
 container from growing, so it does not clear the finding.
 
+### C7 — AI slop
+
+Code that is statistically likely but adds nothing: it reads as plausible and
+passes the tests, yet deleting or inlining it loses no behaviour. Report a C7
+only as one of the patterns below, and only after the check that pattern names
+found nothing that needs the code. Each check is the control: a match that would
+justify the code (a production caller, a second use, a published API) clears
+the finding.
+
+- **Test-only survivor** — a function, class, or constant whose every
+  reference outside its own definition is in test files: the diff removes its
+  last production use, or adds it with only tests calling it. Check: Grep the
+  name across the whole repository, string uses included (a dynamic import, a
+  registry or route key, an export list, a mock or patch target), and open
+  each match outside the tests. A symbol the package publishes to other
+  repositories is cleared: its callers are not in this tree.
+- **Single-use indirection** — a function, closure, single-method interface,
+  or field-only class with one or two fields that the diff adds, that is used
+  in exactly one place, and whose body only forwards to another call or holds
+  values the one caller could pass directly. Check: Grep shows one use, and
+  nothing requires the wrapper (a decorator, a framework hook, an interface
+  the callee demands, a public API).
+- **Re-check of a guarantee** — a check that the line producing the value
+  already guarantees: a membership test right after the insert, a
+  non-empty test right after the append, a sortedness or length assert right
+  after the sort or trim, an `isinstance` on a value the same function just
+  built. Check: read the producer, and confirm no other path reaches the
+  check with a value it did not produce.
+- **Side-channel dict** — a function that returns a value together with a
+  loosely typed dict, or takes an `extra` / `meta` / `options`-style
+  string-keyed `Any` dict, to carry fields its real types do not. Check: open
+  the callers; report when they read fixed keys out of it (a typed field
+  would carry them) or never read it at all.
+- **Hand-rolled parsing** — a regular expression that pulls values out of
+  JSON, XML, or HTML text, or a chain of three or more `replace` calls that
+  escapes text for a format with an escaper or a driver binding. Check: the
+  input really is that format, not a log line, a template placeholder, or a
+  format with no parser in reach.
+- **History in a comment** — a comment the diff adds that cites a review
+  round, a reviewer or bot, a pull-request number, a past decision, or
+  narrates the change ("now we", "previously") instead of stating why the
+  code is so. Check: read without the diff, the comment still points at who
+  reviewed or what changed rather than at the current reason.
+
+Taste alone is never a C7: a name you would pick differently, a class that
+holds a lock and a client together, or a test you think asserts too little has
+no check that could clear it, so it is not reported.
+
+```text
+def helper(x):                         # one caller, which tests call
+    return format_row(x)               # Grep: no production reference
+```
+
+Signal: removing the code changes no production path, and the pattern's check
+found nothing that needs it.
+
 ## Output
 
 Emit exactly one JSON object and nothing else — no prose before or after, no
@@ -174,6 +233,9 @@ Rules for the envelope:
   a finding about this diff, and the validator rejects it.
 - `line` is a 1-based line number in the post-change file.
 - `confidence` is one of `low`, `med`, `high`.
+- A `C7` finding's `evidence` is its pattern name, a colon, a space, then the
+  quoted line (`"Test-only survivor: def helper(x):"`); the validator rejects
+  a C7 whose evidence names no pattern from the list above or quotes nothing.
 - `grade` is always the literal `candidate`.
 - No other keys, at either level. The schema is closed and a validator rejects
   extras.

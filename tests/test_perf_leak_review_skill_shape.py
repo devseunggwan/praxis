@@ -94,6 +94,18 @@ def test_brief_headings_match_the_validator_classes() -> None:
     assert _brief_headings() == _validator_classes()
 
 
+def test_brief_slop_patterns_match_the_validator() -> None:
+    """C7's evidence prefix is checked against SLOP_PATTERNS, so the brief must offer exactly those."""
+    section = BRIEF.read_text(encoding="utf-8").split("### C7 — ", 1)[1].split("\n## ", 1)[0]
+    named = tuple(re.findall(r"^- \*\*(.+?)\*\*", section, re.M))
+    path = SKILL_DIR / "validate_findings.py"
+    spec = importlib.util.spec_from_file_location("validate_findings", path)
+    assert spec is not None and spec.loader is not None
+    module: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert named == tuple(module.SLOP_PATTERNS)
+
+
 def test_brief_names_no_fixture_identifier() -> None:
     """Anti-overfit: the brief must not quote the corpus it is scored against."""
     brief = BRIEF.read_text(encoding="utf-8")

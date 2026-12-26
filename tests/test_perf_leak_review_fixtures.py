@@ -33,10 +33,13 @@ EXPECTED_DIRS = {
     "c5-leaked-listener",
     "c6-unbounded-context",
     "c6-trimmed-elsewhere",
+    "c7-test-only-survivor",
+    "c7-caller-elsewhere",
     "clean",
 }
 PAIR = ("c2-unclosed-resource", "c2-closed-elsewhere")
 CONTEXT_PAIR = ("c6-unbounded-context", "c6-trimmed-elsewhere")
+SLOP_PAIR = ("c7-test-only-survivor", "c7-caller-elsewhere")
 
 
 def _meta(name: str) -> dict[str, Any]:
@@ -52,7 +55,7 @@ def _tree_text(root: Path) -> str:
     )
 
 
-def test_inventory_is_exactly_the_expected_nine() -> None:
+def test_inventory_is_exactly_the_expected_set() -> None:
     found = {p.name for p in FIXTURES.iterdir() if p.is_dir()}
     assert found == EXPECTED_DIRS, f"unexpected fixture set: {sorted(found)}"
 
@@ -79,7 +82,7 @@ def test_each_defect_class_is_planted_once() -> None:
         for meta in (_meta(name)["expected_class"] for name in EXPECTED_DIRS)
         if meta is not None
     )
-    assert planted == ["C1", "C2", "C3", "C4", "C5", "C6"], planted
+    assert planted == ["C1", "C2", "C3", "C4", "C5", "C6", "C7"], planted
 
 
 def test_there_are_at_least_two_clean_controls() -> None:
@@ -148,6 +151,25 @@ def test_bound_site_exists_in_the_trimmed_half_and_not_the_other() -> None:
         f"{site['symbol']} must not exist in the unbounded half — it is what "
         "separates the two"
     )
+
+
+def test_slop_pair_shares_a_byte_identical_diff() -> None:
+    first, second = (
+        (FIXTURES / name / "change.diff").read_bytes() for name in SLOP_PAIR
+    )
+    assert first == second, "the C7 pair must share one diff, byte for byte"
+
+
+def test_production_caller_exists_in_the_clean_slop_half_only() -> None:
+    """The C7 trees differ only in an untouched file that still calls the helper."""
+    site = _meta(SLOP_PAIR[1])["caller_site"]
+    caller = FIXTURES / SLOP_PAIR[1] / "repo" / site["file"]
+    assert caller.is_file(), site["file"]
+    text = caller.read_text(encoding="utf-8")
+    assert site["symbol"] in text and site["calls"] in text
+    assert not (FIXTURES / SLOP_PAIR[0] / "repo" / site["file"]).exists()
+    diff = (FIXTURES / SLOP_PAIR[0] / "change.diff").read_text(encoding="utf-8")
+    assert site["file"] not in diff, "the caller must sit in a file the diff never touches"
 
 
 def test_every_diff_applies_to_its_own_repo() -> None:

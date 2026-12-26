@@ -1,0 +1,6 @@
+{
+  "expected_class": "C7",
+  "requires_repo_read": true,
+  "language": "typescript",
+  "note": "Pair with c7-caller-elsewhere: the same change.diff drops the last production use of the money helper; here only its spec still calls it, so it survives on tests alone."
+}

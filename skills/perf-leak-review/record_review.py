@@ -46,11 +46,13 @@ from typing import Any, NamedTuple
 
 _SKILL_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SKILL_DIR.parent.parent / "hooks" / "_lib"))
+sys.path.insert(0, str(_SKILL_DIR))
 from _perf_leak_record import parse_pr_url, record_dir, record_path  # type: ignore[import-not-found]  # noqa: E402
+from validate_findings import DEFECT_CLASSES  # noqa: E402
 
 _VALIDATOR = _SKILL_DIR / "validate_findings.py"
 _FENCE = re.compile(r"^\s*```(?:json)?\s*\n(?P<body>.*?)\n\s*```\s*$", re.S)
-_CLASSES = ("C1", "C2", "C3", "C4", "C5", "C6")
+_CLASSES = tuple(DEFECT_CLASSES)
 _BRIEF = _SKILL_DIR / "references" / "reviewer-brief.md"
 # Changed files a perf/leak reviewer has nothing to read in
 _NON_CODE = (".md", ".markdown", ".rst", ".txt", ".json", ".lock", ".csv", ".svg", ".png", ".jpg", ".gif", ".snap")

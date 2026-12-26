@@ -12,13 +12,15 @@ Envelope:
   {"repo_root": "<the --repo argument, echoed>", "findings": [ ... ]}
 
 Finding (every key required, no others accepted):
-  class       one of C1..C6 — the closed list in DEFECT_CLASSES
+  class       one of the closed list in DEFECT_CLASSES
   file        path relative to repo_root, and contained by it: absolute paths
               and `..` components are both rejected, so the envelope stays
               portable across the prepared/real tree boundary and cannot name a
               file the review never had in scope
   line        integer >= 1
-  evidence    non-empty quoted excerpt from the code under review
+  evidence    non-empty quoted excerpt from the code under review; a C7
+              finding starts it with one of SLOP_PATTERNS and ": ", since C7
+              spans several patterns and the class alone does not say which
   confidence  one of low / med / high
   grade       the literal "candidate" — the reviewer reads, never runs, so no
               finding it produces is ever a proven defect
@@ -45,7 +47,19 @@ DEFECT_CLASSES: dict[str, str] = {
     "C4": "Load-everything-then-filter-in-memory",
     "C5": "Unreleased listener, callback, or timer",
     "C6": "Unbounded LLM context",
+    "C7": "AI slop",
 }
+SLOP_CLASS = "C7"
+# C7's closed sub-list, in the brief's order; the shape test pins the two together.
+SLOP_PATTERNS: tuple[str, ...] = (
+    "Test-only survivor",
+    "Single-use indirection",
+    "Re-check of a guarantee",
+    "Side-channel dict",
+    "Hand-rolled parsing",
+    "History in a comment",
+)
+_CLASS_SPAN = f"{next(iter(DEFECT_CLASSES))}..{next(reversed(DEFECT_CLASSES))}"
 
 CONFIDENCE_VALUES = ("low", "med", "high")
 GRADE = "candidate"
@@ -104,6 +118,14 @@ def _check_finding(index: int, finding: Any, violations: list[str]) -> None:
     evidence = finding.get("evidence")
     if "evidence" in finding and (not isinstance(evidence, str) or not evidence.strip()):
         violations.append(f"{where}.evidence: must be a non-empty string")
+    elif "evidence" in finding and klass == SLOP_CLASS and not any(
+        evidence.startswith(f"{pattern}: ") and evidence[len(pattern) + 2 :].strip()
+        for pattern in SLOP_PATTERNS
+    ):
+        violations.append(
+            f"{where}.evidence: a {SLOP_CLASS} finding is its pattern, ': ' and the "
+            f"quoted line, with the pattern one of {list(SLOP_PATTERNS)}"
+        )
 
     confidence = finding.get("confidence")
     if "confidence" in finding and confidence not in CONFIDENCE_VALUES:
@@ -171,7 +193,7 @@ def main() -> int:
         return 1
 
     count = len(envelope["findings"])
-    print(f"perf-leak-review: envelope OK — {count} finding(s), all in C1..C6")
+    print(f"perf-leak-review: envelope OK — {count} finding(s), all in {_CLASS_SPAN}")
     return 0
 
 
