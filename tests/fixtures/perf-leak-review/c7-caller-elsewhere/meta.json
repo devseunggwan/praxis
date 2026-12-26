@@ -1,0 +1,11 @@
+{
+  "expected_class": null,
+  "requires_repo_read": true,
+  "language": "typescript",
+  "caller_site": {
+    "file": "src/invoice.ts",
+    "symbol": "taxFor",
+    "calls": "roundCents("
+  },
+  "note": "Clean control for the C7 pair: the same change.diff, but a file the diff never touches still calls the money helper in production code."
+}

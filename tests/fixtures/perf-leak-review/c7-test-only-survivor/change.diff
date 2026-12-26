@@ -1,0 +1,14 @@
+diff --git a/src/checkout.ts b/src/checkout.ts
+index 7f751c8..3d68d59 100644
+--- a/src/checkout.ts
++++ b/src/checkout.ts
+@@ -1,6 +1,4 @@
+-import { roundCents } from "./money";
+-
+-export function orderTotal(prices: number[]): number {
+-  const sum = prices.reduce((acc, price) => acc + price, 0);
+-  return roundCents(sum);
++// Prices arrive in integer cents, so the sum needs no rounding.
++export function orderTotal(pricesInCents: number[]): number {
++  return pricesInCents.reduce((acc, cents) => acc + cents, 0);
+ }

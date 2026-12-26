@@ -30,8 +30,14 @@ Then one `AskUserQuestion`:
 - "Both"
 - "취소"
 
-Done when: the user picked a mode, and the area list with line counts is
-written down.
+When the request names one class and no diff ("check the harness for AI
+slop"), only the area sweep answers it and it is read-only: state that mode
+and the resolved root (for an agent harness, the directory that holds its
+hooks, scripts and skill scripts) as the assumption and proceed instead of
+asking.
+
+Done when: the user picked a mode (or you stated it), and the area list with
+line counts is written down.
 
 ## Step 2: Snapshot for the no-write check
 
@@ -56,10 +62,11 @@ Copy [`reviewer-brief.md`](reviewer-brief.md) verbatim into
 `<scratch>/<run>/brief_full.md`, then append an adaptation block:
 
 - There is no diff. Review **area X** (a directory list).
-- Grep the area for hotspot patterns of the six classes (loops around
+- Grep the area for hotspot patterns of the seven classes (loops around
   remote calls, acquisitions stored on `self`, module-level containers,
   unfiltered `load_all`-style fetches, `subscribe` / `on` / `setInterval`
-  registrations, appends to a message list or prompt passed to a model call).
+  registrations, appends to a message list or prompt passed to a model call,
+  and for C7 the brief's slop patterns, each with its own check).
 - Before reporting, open the lifecycle sites the brief already requires —
   release, evict, unregister, the batched sibling.
 - Name any **sibling container with a cap or TTL** in the same codebase: it is
@@ -72,6 +79,12 @@ Copy [`reviewer-brief.md`](reviewer-brief.md) verbatim into
   omission.
 - Echo the exact `repo_root`; the final message is one JSON object in the
   brief's envelope schema.
+
+For a slop-only sweep, add instead of the hotspot line: report C7 only;
+treat every line of the area as added (so "History in a comment" applies to
+all comments); a script referenced only from a `SKILL.md` or `references/*.md`
+has a production caller (the skill), so it is not test-only; for `*.patch`
+files review only the `+` lines.
 
 Each delegate's prompt is short: "First read `<brief path>` and follow it",
 plus its area and the repo root. A long brief pasted into every prompt drifts
@@ -120,6 +133,10 @@ areas are named.
    empty, and `git -C <repo> rev-parse HEAD | diff <scratch>/<run>/HEAD.before -`
    is empty (a delegate that commits leaves a clean status but moves `HEAD`).
 
+For step 2, match a short prefix of the evidence after the C7 pattern name
+(strip a leading diff `+`), since reviewers append explanations to the quoted
+line.
+
 Done when: the validator result, the evidence check, the re-grep scope for
 each top candidate, and the no-write diff are all recorded.
 
@@ -128,16 +145,52 @@ each top candidate, and the no-write diff are all recorded.
 - **Top:** the scope ("area sampling, not exhaustive"), "candidates, not
   executed", and any dispatch slip (a missing or re-run area).
 - **The skill's summary line:**
-  `perf-leak-review: <n> candidate(s) — C1:<n> C2:<n> C3:<n> C4:<n> C5:<n> C6:<n> (candidates, not verified by execution)`.
+  `perf-leak-review: <n> candidate(s) — C1:<n> C2:<n> C3:<n> C4:<n> C5:<n> C6:<n> C7:<n> (candidates, not verified by execution)`.
 - **Priority table:** candidates on a long-lived process **and** whose absence
   of release you re-confirmed (state the grep scope).
 - **The rest**, grouped by class and marked reviewer-only.
 - **A class with 0 findings gets a scope caveat** — sampling is not absence.
+- For C7, split the priority table by what you re-read (dead branch after an
+  exit, assert on a value built the line above, return value every caller
+  drops) from reviewer-only groups. Flag "History in a comment" hits that
+  explain why a gate exists through the incident that motivated it: those
+  need a keep-or-rewrite call, not blind deletion.
+- Report only; fix nothing unless asked, and say the fix is available.
 - Attach the validated merged envelope. That is the end of the sweep — it
   offers no follow-up execution.
 
 Done when: every finding in the merged envelope appears in the priority table
 or in the reviewer-only groups.
+
+## Step 8 (only when asked): fix the C7 findings
+
+- Cut the worktree from fresh `origin/<base>`, not from the live checkout: a
+  harness checkout usually carries other sessions' uncommitted edits, and a
+  branch cut from it ships them. A finding that exists only in that
+  uncommitted state is fixed in place there and reported as outside the PR.
+- Two commits: dead code and tautologies (behavior can change), then
+  history-in-comments (text only). History rule: drop issue and PR numbers,
+  dates, names and incident narration; keep the reason as a present-tense
+  rule. Leave strings a session or user reads at run time (briefs, gate
+  messages) alone: they are not comments.
+- Before keeping an assert as "the real guard" when deleting its tautological
+  siblings, check where its subject comes from: an assert on a module-level
+  literal (or a value imported from one) can never fail and is the same C7.
+  Keep only checks on values computed from input or the environment.
+- After fixing the reviewer-cited history comments, grep the whole tree once
+  for the pattern (`#[0-9]{3,}`, dates like `11/27`, `20xx-xx-xx`,
+  "no longer", "as before"): reviewers sample comments, and each miss found
+  later costs a push.
+- Prove behavior did not change by running the origin/main copy
+  (`git show origin/main:<path> > <scratch>/<name>.old.py`) and the new file
+  on the same fixture and diffing the output, plus a positive control that
+  makes the changed check fire (an oversized file, a relabeled row). Compare
+  lint counts per file base vs new instead of reformatting files the repo
+  never formatted.
+- Start the merge-gate `record_review.py run` right after the first push,
+  before the anchor and the merge ask: on a slop-removal PR the reviewer
+  judges the PR's own surviving lines, and a hit then costs one more push
+  plus re-recording every head-bound run.
 
 ## Another axis: capability fit
 

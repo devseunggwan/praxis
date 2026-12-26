@@ -1,13 +1,13 @@
 ---
 name: perf-leak-review
 description: >
-  Point at performance-defect and memory-leak candidates in a diff — a
+  Point at performance-defect, memory-leak and AI-slop candidates in a diff — a
   read-only LLM reviewer reads the change plus the repository around it and
-  reports candidates in a closed list of six classes. Report-only: nothing is
+  reports candidates in a closed list of seven classes. Report-only: nothing is
   executed, nothing is written, no finding is a proven defect.
 when_to_use: >
   Triggers on "perf review", "leak review", "performance defect", "memory
-  leak", "성능 결함 점검", "메모리 누수 점검". Do NOT activate on
+  leak", "AI slop", "성능 결함 점검", "메모리 누수 점검", "슬롭 점검". Do NOT activate on
   "프로파일링", "벤치마크", "성능 측정", or any request to measure runtime —
   this skill never runs the code it reviews.
 allowed-tools:
@@ -18,8 +18,8 @@ allowed-tools:
   - Bash(git ls-files *)
   - Bash(git status *)
 verified-against-runtime: true
-runtime-verified-at: 2026-12-02
-runtime-verified-note: "Hermes `hermes -p reviewer chat -Q --oneshot --query-file` (Hermes Agent v0.23.4, 2026-12-02) — `record_review.py run` against a live 4-file PR: the reviewer read the brief, the diff and both listed code files, printed a bare envelope on stdout and `session_id:` on stderr, and the empty-envelope read check found all four `read_file` paths in the reviewer profile's state.db; Hermes delegate_task (2026-11-25) — 9 read-only delegations over the fixture corpus with C6 added returned schema-valid unfenced envelopes, 6/6 planted classes recalled, all three clean controls empty, every prepared tree porcelain-clean; Claude Code Agent(general-purpose) (2026-10-16) — 7 read-only delegations over the fixture corpus returned schema-valid envelopes, 5/5 planted classes recalled, both clean controls empty, every prepared tree still porcelain-clean; a third of envelopes arrived inside a ```json fence; git 2.50.1 (2026-10-16) — the repo-wide sweep's sizing reads (`git ls-files | wc -l`, `git ls-files -z <area> | xargs -0 cat | wc -l`) and its `rev-parse` / `status --porcelain` snapshot ran on a scratch repo — forcing two-file batches, `xargs wc -l | tail -1` printed one batch's count while the `-0 cat | wc -l` form printed the full 50/60 lines, a path with a space included; the inside-the-repo scratch guard rejected `<repo>/sub` (exit 1) and accepted an outside path, with the repo reached through a symlink; the sweep's AskUserQuestion not round-tripped"
+runtime-verified-at: 2026-12-26
+runtime-verified-note: "Hermes `hermes -p default chat -Q --oneshot --query-file` (Hermes Agent v1.0.8, 2026-12-26) — 11 read-only one-shot reviews over the fixture corpus with C7 added: 7/7 planted classes recalled, all four clean controls empty, every prepared tree porcelain-clean; Hermes `hermes -p reviewer chat -Q --oneshot --query-file` (Hermes Agent v0.23.4, 2026-12-02) — `record_review.py run` against a live 4-file PR: the reviewer read the brief, the diff and both listed code files, printed a bare envelope on stdout and `session_id:` on stderr, and the empty-envelope read check found all four `read_file` paths in the reviewer profile's state.db; Hermes delegate_task (2026-11-25) — 9 read-only delegations over the fixture corpus with C6 added returned schema-valid unfenced envelopes, 6/6 planted classes recalled, all three clean controls empty, every prepared tree porcelain-clean; Claude Code Agent(general-purpose) (2026-10-16) — 7 read-only delegations over the fixture corpus returned schema-valid envelopes, 5/5 planted classes recalled, both clean controls empty, every prepared tree still porcelain-clean; a third of envelopes arrived inside a ```json fence; git 2.50.1 (2026-10-16) — the repo-wide sweep's sizing reads (`git ls-files | wc -l`, `git ls-files -z <area> | xargs -0 cat | wc -l`) and its `rev-parse` / `status --porcelain` snapshot ran on a scratch repo — forcing two-file batches, `xargs wc -l | tail -1` printed one batch's count while the `-0 cat | wc -l` form printed the full 50/60 lines, a path with a space included; the inside-the-repo scratch guard rejected `<repo>/sub` (exit 1) and accepted an outside path, with the repo reached through a symlink; the sweep's AskUserQuestion not round-tripped"
 ---
 
 # perf-leak-review
@@ -35,7 +35,7 @@ slow code.
 
 This skill hands a unified diff and the repository around it to a **read-only
 LLM reviewer** and asks one question: does this change introduce a candidate in
-one of six defect classes? It is **report-only** — it runs none of the
+one of seven defect classes? It is **report-only** — it runs none of the
 project's code, writes nothing into the repository, and grades every finding
 `candidate` rather than defect, the same read-oracle lineage
 [`codex-review-wrap`](../codex-review-wrap/SKILL.md) sits in.
@@ -55,6 +55,8 @@ proving a candidate by execution is outside it.
   the prompt or message history sent to a language model, and you want the leak axis read before it merges.
 - You have a diff (any repository, any language) and want its perf/leak
   candidates listed with file and line.
+- You want the same pass to flag AI slop (C7): code that adds nothing, each
+  pattern cleared or kept by a Grep or caller read.
 - Do **not** use it to measure anything. No profiler, no benchmark, no
   before/after comparison — those need execution, which this skill refuses.
   Proving or refuting a candidate by running it is separate work that starts
@@ -63,11 +65,12 @@ proving a candidate by execution is outside it.
   skill's contract (Step 1 requires `--diff`); follow
   [`references/repo-wide-sweep.md`](references/repo-wide-sweep.md), which
   reuses the reviewer brief per area and reports area sampling, not
-  exhaustive coverage.
+  exhaustive coverage. When the user then asks to fix the C7 findings, its
+  Step 8 is the fix procedure.
 
 ## The closed list
 
-Six classes, and nothing outside them is reported. The list is the spec:
+Seven classes, and nothing outside them is reported. The list is the spec:
 widening it is one change that touches every place the list is pinned, plus
 a live eval, both listed in
 [`references/widening-the-list.md`](references/widening-the-list.md).
@@ -80,6 +83,7 @@ a live eval, both listed in
 | C4 | Load-everything-then-filter-in-memory                      |
 | C5 | Unreleased listener, callback, or timer                    |
 | C6 | Unbounded LLM context (prompt, message list, history)      |
+| C7 | AI slop: code that adds nothing (patterns in the brief)    |
 
 ## Caller-agnostic by contract
 
@@ -135,10 +139,13 @@ sufficient: a base merge can change a callee the diff does not show (a helper
 inside a changed loop loses its cache). So also list the files the head move
 brought in (`git diff --name-only <reviewed head> <new head>`, minus the PR's
 own paths) and reuse the envelope only when none of them is a file the
-reviewer read or a callee of the changed code. Any byte difference needs a
-fresh review. A base merge that also touched a file the PR changes rewrites
-that file's `index <blob>..<blob>` line even when no hunk moved, so expect a
-fresh review then.
+reviewer read or a callee of the changed code. A C7 "Test-only survivor" or
+"Single-use indirection" verdict also rests on the rest of the repository, so
+a head move that adds or removes a reference to a reported or cleared symbol
+needs a fresh review too. Any byte difference needs a fresh review. A base
+merge that also touched a file the PR changes rewrites that file's
+`index <blob>..<blob>` line even when no hunk moved, so expect a fresh review
+then.
 
 On Hermes, one command does all three steps when the caller cannot spend a
 `delegate_task` on the review (a headless run, or one whose result must land
@@ -311,7 +318,7 @@ printf '%s' "$envelope" | "${CLAUDE_SKILL_DIR}/validate_findings.py"
 ```
 
 A rejected envelope is **not** repaired and re-emitted. Report the violations as
-they are: a class outside C1..C6 is a false positive that the count has to see,
+they are: a class outside C1..C7 is a false positive that the count has to see,
 and quietly rewriting it into a compliant finding is what the closed list exists
 to prevent.
 
@@ -320,7 +327,7 @@ to prevent.
 Print the validated envelope, then one summary line:
 
 ```text
-perf-leak-review: <n> candidate(s) — C1:<n> C2:<n> C3:<n> C4:<n> C5:<n> C6:<n> (candidates, not verified by execution)
+perf-leak-review: <n> candidate(s) — C1:<n> C2:<n> C3:<n> C4:<n> C5:<n> C6:<n> C7:<n> (candidates, not verified by execution)
 ```
 
 Zero findings is a result, not a failure — say `0 candidates` plainly. Every
@@ -349,6 +356,31 @@ change code), keep these in mind:
 - Size a C1 candidate with the loop's real upper bound (a count from the live
   store) and the cost of one call, so the reader can judge it without
   re-deriving it.
+- Before deleting code for a C7, re-run its pattern's check yourself (the
+  repository Grep or caller read the brief names) and keep that output as the
+  control; the reviewer's word alone does not settle it.
+- When a slop cleanup keeps one check as "the real guard" (an `assert
+  TARGET.endswith("-main")` next to the tautologies it removed), grep where
+  every operand is assigned first: a check on a module literal can never fail
+  either, and the merge-gate reviewer flags it on the next head, costing one
+  more push, record and anchor revision. Keep a guard only when an operand
+  comes from input, env or a call.
+- When the first C7 "history in a comment" candidate appears on a PR that is
+  heading for a merge-gate record, sweep every comment line the PR adds for
+  the same pattern (moved / old / previously / issue or decision numbers) and
+  fix them in one push. The reviewer samples different comments on each run,
+  so fixing only the cited line costs one push, one voided record and one
+  more run per comment. A line that follows the file's own established
+  convention (a running log where every line of a count constant names its
+  issue) is not slop: refute it by quoting the neighbouring lines and leave
+  it, since rewriting one line breaks the convention the file keeps.
+- Before the first `run` on a PR that removes or rewires a call site, grep
+  each symbol the removed lines called (`git grep -n <name> HEAD` minus test
+  paths) and delete any export left with only its own test as a caller,
+  together with that test, the import it freed and comments naming it. The
+  reviewer reports such a test-only survivor as C7 even though the file
+  holding it is outside the diff, so missing it costs one push, one voided
+  record and one more CI round.
 
 ## Error Handling
 
@@ -359,7 +391,7 @@ change code), keep these in mind:
 | Neither `Agent` nor Hermes `delegate_task` available on this host                  | Stop with the unverified-host message (Step 2); never review inline. With `delegate_task`, take the Hermes path of Step 2                                                                              |
 | Reviewer wrapped the envelope in a ```` ```json ```` fence, or put prose around it | Strip the fence and extract the single JSON object; if there is not exactly one, report the raw output and stop. Observed on a third of live envelopes, so treat it as normal rather than as a failure |
 | Validator exits 1                                                                  | Report its violation lines verbatim; do not repair the envelope                                                                                                                                        |
-| Reviewer reports a class outside C1..C6                                            | The validator rejects it — report it as an out-of-list finding, which is a false positive                                                                                                              |
+| Reviewer reports a class outside C1..C7                                            | The validator rejects it — report it as an out-of-list finding, which is a false positive                                                                                                              |
 
 ## Limitations
 
@@ -375,12 +407,19 @@ change code), keep these in mind:
   never executes a skill, so CI gates the schema, the fixture inventory, and the
   scorer; recall and the clean controls are measured live and transcribed into
   the PR verification anchor.
-- **Six classes only.** Algorithmic complexity, concurrency, and security are
+- **Seven classes only.** Algorithmic complexity, concurrency, and security are
   out of scope by construction.
 - **A diff of model-read text gets 0 by construction.** Skill files, rules,
   prompts and agent docs have no loops or handles, so `0 candidates` there
   says nothing. Their cost is context growth, which no class covers. Never
   report that 0 as "clean" or as "docs only, no impact".
+- **Test files are outside the required reading.** `run` and Step 3 leave
+  test files off the list, so a `0 candidates` record says nothing about C7 in
+  tests (a re-check of a value the line above already pinned, a comment that
+  narrates the change). When the user asks for an AI-slop check rather than a
+  merge-gate record, also sweep the diff's added test and comment lines
+  yourself against the C7 patterns in the brief, and report those hits as your
+  own reading, separate from the reviewer's count.
 - **The diff bounds what is read.** A leak in unchanged code the diff calls
   into (a loader that re-executes modules on every call, say) is not reported.
   When the user asked for a leak check rather than a diff review, pair this

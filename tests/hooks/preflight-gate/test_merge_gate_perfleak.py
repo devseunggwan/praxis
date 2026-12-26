@@ -191,7 +191,7 @@ def test_impl_denies_before_approval(env):
 def test_commit_prints_anchor_row(env):
     result = _review(env)
     assert result.returncode == 0, result.stderr
-    assert "| P | perf-leak-review on `aaaaaaa`: 0 candidate(s) (C1:0 C2:0 C3:0 C4:0 C5:0 C6:0)" in result.stdout
+    assert "| P | perf-leak-review on `aaaaaaa`: 0 candidate(s) (C1:0 C2:0 C3:0 C4:0 C5:0 C6:0 C7:0)" in result.stdout
     assert result.stdout.rstrip().endswith("| PASS(mock) |")
 
 
@@ -204,6 +204,27 @@ def test_commit_accepts_fenced_envelope_and_counts_classes(env):
     assert result.returncode == 0, result.stderr
     assert "1 candidate(s) (C1:1 C2:0" in result.stdout
     assert "listed under Open items" in result.stdout
+
+
+def test_commit_counts_an_ai_slop_candidate(env):
+    """The anchor row counts every validator class, so a C7 finding is not dropped."""
+    assert _record(env, "prepare", "--pr", URL).returncode == 0
+    finding = {"class": "C7", "file": "x.py", "line": 2, "evidence": "Test-only survivor: def fetch(i):",
+               "confidence": "med", "grade": "candidate"}
+    body = json.dumps({"repo_root": "/r", "findings": [finding]})
+    result = _record(env, "commit", "--pr", URL, "--envelope", _envelope(env, body))
+    assert result.returncode == 0, result.stderr
+    assert "1 candidate(s) (C1:0 C2:0 C3:0 C4:0 C5:0 C6:0 C7:1)" in result.stdout
+
+
+def test_commit_refuses_an_ai_slop_candidate_without_its_pattern(env):
+    assert _record(env, "prepare", "--pr", URL).returncode == 0
+    finding = {"class": "C7", "file": "x.py", "line": 2, "evidence": "def fetch(i):",
+               "confidence": "med", "grade": "candidate"}
+    body = json.dumps({"repo_root": "/r", "findings": [finding]})
+    result = _record(env, "commit", "--pr", URL, "--envelope", _envelope(env, body))
+    assert result.returncode != 0
+    assert "findings[0].evidence" in result.stdout + result.stderr
 
 
 def test_commit_refuses_invalid_envelope(env):

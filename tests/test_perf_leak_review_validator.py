@@ -2,7 +2,7 @@
 
 The reviewer is an LLM, so the envelope is the only place the contract can be
 held. These cases pin the two properties the rest of the design rests on: a
-class outside C1..C6 is rejected rather than repaired (AC-2, AC-6), and an empty
+class outside C1..C7 is rejected rather than repaired (AC-2, AC-6), and an empty
 `findings` list is accepted, because that is what the clean controls produce
 (AC-5).
 """
@@ -71,9 +71,39 @@ def test_accepts_an_empty_findings_list() -> None:
 
 
 def test_rejects_a_class_outside_the_closed_list() -> None:
-    violations = _module().validate(_with(**{"class": "C7"}))
-    assert violations, "C7 must be rejected — the list is closed"
+    violations = _module().validate(_with(**{"class": "C8"}))
+    assert violations, "C8 must be rejected — the list is closed"
     assert any("outside the closed list" in v for v in violations)
+
+
+def test_accepts_an_ai_slop_finding_that_names_its_pattern() -> None:
+    for pattern in _module().SLOP_PATTERNS:
+        envelope = _with(**{"class": "C7", "evidence": f"{pattern}: def wrap(x): return go(x)"})
+        assert _module().validate(envelope) == [], pattern
+
+
+def test_rejects_an_ai_slop_finding_without_a_known_pattern() -> None:
+    """C7 is one class over several patterns; the evidence prefix is the closed sub-list."""
+    for evidence in (
+        "def wrap(x): return go(x)",
+        "Bad naming: class Nexus:",
+        "test-only survivor: def wrap(x):",
+        "Test-only survivor def wrap(x):",
+        "x Test-only survivor: def wrap(x):",
+    ):
+        violations = _module().validate(_with(**{"class": "C7", "evidence": evidence}))
+        assert any(".evidence" in v and "pattern" in v for v in violations), evidence
+
+
+def test_rejects_an_ai_slop_finding_that_quotes_no_line() -> None:
+    for pattern in _module().SLOP_PATTERNS:
+        for tail in (":", ": ", ":  \n"):
+            violations = _module().validate(_with(**{"class": "C7", "evidence": pattern + tail}))
+            assert any(".evidence" in v and "quoted line" in v for v in violations), pattern + tail
+
+
+def test_pattern_prefix_is_required_only_for_ai_slop() -> None:
+    assert _module().validate(_with(evidence="Test-only survivor: exec 3<x")) == []
 
 
 def test_rejects_an_unhashable_class() -> None:
